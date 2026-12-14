@@ -4,7 +4,7 @@
 
 ## 1. 项目定位与当前状态
 - **项目名称**：CodeTutor Harness（基于 `HKUDS/DeepTutor` 魔改的纯 Web 多仓库 Code-GraphRAG 与自进化评测工作台）
-- **当前阶段**：`STAGE_2_ACTIVE (Gate 1 PASSED 2026-12-14 · Stage 1 Pure-Web /eval-lab Merged)`（Stage 0 与 Stage 1 已通过独立复验与用户拍板并合并至 `main`，正在并行执行 Stage 1.5 GitHub 发布质检与 Stage 2A/2B/2C 后端核心引擎开发）
+- **当前阶段**：`GATE_2_READY_FOR_STAGE_3 (2026-12-14 · Stage 2A/2B/2C Merged & Verified · 156/156 Tests Green)`（Stage 2 三大后端引擎已独立复验合并至 `main` 并自动推送至 `kaiykk/deeptutor-code-harness`，等待用户放行 Gate 2 并确认 Stage 3 实跑预算护栏）
 - **核心规范文档**：
   - [docs/PRD.md](./docs/PRD.md)
   - [docs/EVAL_AND_BENCHMARK_SPEC.md](./docs/EVAL_AND_BENCHMARK_SPEC.md)
