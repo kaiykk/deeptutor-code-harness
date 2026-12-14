@@ -1,6 +1,7 @@
 # PROGRESS.md — CodeTutor Harness 跨工具共享进度
 
 ## 当前状态
+- **优先交接 · 2026-12-14 04:27 PST · codex · STAGE_3A_PAUSED**。用户关机暂停，所有索引进程已退出。禁止自动启动任务或付费调用。恢复步骤见下方断点记录。以下 Gate 2 内容为接单前状态。
 - **阶段**：`GATE_2_READY_FOR_STAGE_3`（Stage 1.5 与 Stage 2A / 2B / 2C 已全部通过独立复验并零冲突合入 `main`；全量 156/156 测试通过 + 隐私/路径零泄露扫描通过并自动推送至 `kaiykk/deeptutor-code-harness`；等待用户确认 Gate 2 放行 **Stage 3 首轮 2 仓 30 题实跑**）。
 - **远端发布策略**：已启用 `scripts/publish_verified_main.py`（自动执行 `scripts/check_publish_hygiene.py --check-history` 零泄露扫描后推送至 `kaiykk/deeptutor-code-harness`）。
 - **当前活跃任务**：
@@ -16,6 +17,21 @@
 ---
 
 ## 进度日志
+
+### 2026-12-14 · codex · Stage 3A 关机断点 · LOCALLY_VERIFIED
+- 工作树分支 `kaiykk/s3a-canary-pilot-codex`，接线提交 `0909686`。本地缓存不随 Git 迁移，务必原地继续。保留 `.cache/stage3a_canary/` 下的 `venv/`、`m3`（链接到 Stage 0 权重）、`snapshot/`、`native/`、`bge-m3.sqlite`、`micro.sqlite`、日志、`PAUSED` 标记、`pause-checkpoint.json`（11 个文件的 SHA-256）及 `data/cloned_repos/deer-flow/`。不清理、不另开树、不重建环境。
+- Dev 版本 `ae80d6ad734a62b16a060129d7a9ad635390a698`。Stage 2B 允许 4,617 个文件，共同过滤后 4,168 个。B0 原生 LlamaIndex 512/50、K=5、Vector/BM25 RRF。暂停前已重启过一次以使用 CoreML。最新断点是 `native/data/knowledge_bases/phase1a/version-2/.embedding-checkpoint.json`，不要恢复旧 version-1。中断后运行日志为可恢复的 `failed`，后台线程在本批落盘后终止，日志进度 1,251 落后于实际检查点。检查点完成 **1,267/4,168**，4,168 份源文件 SHA-256 全部匹配，FAISS 9,544 × 1,024 与文档库 9,544 个节点、1,267 个文件相符。保留 `native/embedding-port`，端口参与签名，冲突时不要另换端口。
+- 图谱 83,471 节点、184,670 条边、97,739 块，按 token 长度排序每 8 条提交。最后一次周期日志为 **42,496/97,739**，不是精确完成数。未发布最终图索引。重启会重走解析和排序，命中已有输入哈希时跳过向量推理。两套索引共用 48,053 条 4,096 字节向量，SQLite 完整性检查均为 ok。官方 BAAI/bge-m3 ONNX，CPU 4 线程，B0 加速批次 2 × 768，超长回 CPU。暂停前 B0 首次启动约 03:28、加速重启约 03:47、图索引启动约 03:48，停止约 04:26。后续统计需区分本段、重启和停机时间。
+- **预算**。微额 0.0001 USD 已独立落盘 BUDGET_EXCEEDED，0 派发、0 费用，不重跑。主账本尚未创建，回答 0/12，裁判 0/9，3A 已花 0.00 USD，子上限 0.50 USD，Stage 3 余额 5.00 USD。没有在线结果或实测费用预测。仅 df-c1-001 至 df-c4-001，B0/B1/B2 各一次，deepseek-flash，temperature=0、top_p=1、seed=42，关闭 thinking。Holdout 及 reports 未使用。152 个既有测试、16 个新增测试通过，4 个直接访问盲锁数据的测试未运行，隐私检查仅覆盖排除该文件的快照。
+- **下次开机的第一步**。待用户恢复时只在当前工作树根执行以下离线命令。不加载凭据，不重复微额验证。确认原生检查点复用和已有向量命中后继续等待。若签名、端口或摘要不符，暂停核对，保留全部缓存。付费运行另待用户恢复授权，届时按 `eval_suite/USAGE.md` 的 `--canary` 原账本入口继续；不得启动 3B 或推送。
+
+```sh
+export BGE_M3_DIR="$PWD/.cache/stage3a_canary/m3"
+export PYTHON_DOTENV_DISABLED=1 DEEPEVAL_DISABLE_DOTENV=1 DEEPEVAL_TELEMETRY_OPT_OUT=1 RAGAS_DO_NOT_TRACK=true
+.cache/stage3a_canary/venv/bin/python -c 'from pathlib import Path; import hashlib,json; p=Path(".cache/stage3a_canary"); assert all(hashlib.sha256((p/f).read_bytes()).hexdigest()==h for f,h in json.loads((p/"pause-checkpoint.json").read_text())["sha256"].items())' &&
+.cache/stage3a_canary/venv/bin/python -u -m eval_suite.wiring --prepare-canary --coreml
+```
+
 
 ### 2026-12-14 · codex · Stage 3A · IN_PROGRESS
 - `kaiykk/s3a-canary-pilot-codex` 单写者认领。Gate 2 仅授权 4 道 Dev、B0–B2 各一轮和 0.50 USD 子预算。Stage 3B 待复审。
