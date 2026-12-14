@@ -1,0 +1,42 @@
+{
+  "mode": "preview",
+  "is_contract_preview": true,
+  "run_id": "FIXTURE_PILOT",
+  "counts": {
+    "PENDING": 0,
+    "RUNNING": 0,
+    "INDEXED": 0,
+    "DONE": 2,
+    "QUARANTINED": 1
+  },
+  "resume_count": 1,
+  "budget_used_usd": 0.28,
+  "budget_cap_usd": 1,
+  "repos": [
+    {
+      "repo_id": "FIXTURE_MAPLE",
+      "commit_sha": "1111111111111111111111111111111111111111",
+      "split": "dev",
+      "status": "DONE",
+      "elapsed_ms": 4300,
+      "cost_usd": 0.12
+    },
+    {
+      "repo_id": "FIXTURE_CEDAR",
+      "commit_sha": "2222222222222222222222222222222222222222",
+      "split": "holdout",
+      "status": "DONE",
+      "elapsed_ms": 6200,
+      "cost_usd": 0.16
+    },
+    {
+      "repo_id": "FIXTURE_OAK",
+      "commit_sha": "3333333333333333333333333333333333333333",
+      "split": "dev",
+      "status": "QUARANTINED",
+      "elapsed_ms": 850,
+      "cost_usd": 0,
+      "quarantine_reason": "Archive size exceeded preview limit"
+    }
+  ]
+}

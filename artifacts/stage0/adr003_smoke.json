@@ -1,0 +1,60 @@
+{
+  "machine": "arm64",
+  "python": "3.12.13",
+  "runtime": "ONNX CPU, 4 threads",
+  "embeddings": [
+    {
+      "model": "BAAI/bge-m3",
+      "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "shape": [
+        10,
+        1024
+      ],
+      "files_bytes": 2284696739,
+      "cold_load_s": 2.8767,
+      "encode_10_s": 0.1556,
+      "peak_rss_mib": 1602.41
+    },
+    {
+      "model": "BAAI/bge-small-en-v1.5",
+      "revision": "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+      "shape": [
+        10,
+        384
+      ],
+      "files_bytes": 67410671,
+      "cold_load_s": 0.3376,
+      "encode_10_s": 0.0266,
+      "peak_rss_mib": 228.22
+    }
+  ],
+  "deepseek_live_smoke": "PASSED",
+  "imports": {
+    "ragas": "0.4.4",
+    "deepeval": "4.3.7",
+    "openai": "3.68.0",
+    "fastembed": "0.9.1",
+    "onnxruntime": "1.32.0"
+  },
+  "metric_constructors": "PASSED",
+  "usage": [
+    {
+      "prompt_tokens": 26,
+      "completion_tokens": 17
+    },
+    {
+      "prompt_tokens": 590,
+      "completion_tokens": 18
+    },
+    {
+      "prompt_tokens": 360,
+      "completion_tokens": 25
+    },
+    {
+      "prompt_tokens": 565,
+      "completion_tokens": 22
+    }
+  ],
+  "ragas_answer_relevancy": 0.6823884994840725,
+  "deepeval_answer_relevancy": 1.0
+}

@@ -1,0 +1,17 @@
+# git ls-remote https://github.com/<repo_id>.git HEAD on 2026-12-14.
+# Set global and per-repo limits before execution. Null means unconfigured.
+max_cost_usd: null
+timeout_sec: null
+repos:
+  - repo_id: bytedance/deer-flow
+    commit_sha: ae80d6ad734a62b16a060129d7a9ad635390a698
+    split: dev
+    target_questions: 15
+    max_cost_usd: null
+    timeout_sec: null
+  - repo_id: deepseek-ai/deepseek-harness
+    commit_sha: 5cbf6b8d614020bb10f4c1343b0f26c61a40767f
+    split: holdout
+    target_questions: 15
+    max_cost_usd: null
+    timeout_sec: null

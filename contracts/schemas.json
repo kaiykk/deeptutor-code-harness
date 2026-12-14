@@ -1,0 +1,1377 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CodeTutor Stage 0",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/PendingRun"
+    },
+    {
+      "$ref": "#/$defs/EvalSummary"
+    },
+    {
+      "$ref": "#/$defs/TraceRecord"
+    },
+    {
+      "$ref": "#/$defs/EvolutionHistory"
+    },
+    {
+      "$ref": "#/$defs/BatchSummary"
+    }
+  ],
+  "$defs": {
+    "PendingRun": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "PENDING_RUN",
+          "description": "Stage 2 只读 API 在 reports 缺失时构造 · status"
+        },
+        "mode": {
+          "const": "real",
+          "description": "Stage 2 只读 API 在 reports 缺失时构造 · mode"
+        },
+        "is_contract_preview": {
+          "const": false,
+          "description": "Stage 2 只读 API 在 reports 缺失时构造 · is_contract_preview"
+        },
+        "data": {
+          "type": "null",
+          "description": "Stage 2 只读 API 在 reports 缺失时构造 · data"
+        }
+      },
+      "required": [
+        "status",
+        "mode",
+        "is_contract_preview",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "PairCounts": {
+      "type": "object",
+      "properties": {
+        "against": {
+          "type": "string",
+          "enum": [
+            "B0",
+            "B1",
+            "B2",
+            "B3",
+            "B4"
+          ],
+          "description": "Stage 2 eval_suite 按重复均分逐题配对统计（题数） · against"
+        },
+        "win": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 按重复均分逐题配对统计（题数） · win"
+        },
+        "tie": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 按重复均分逐题配对统计（题数） · tie"
+        },
+        "loss": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 按重复均分逐题配对统计（题数） · loss"
+        }
+      },
+      "required": [
+        "against",
+        "win",
+        "tie",
+        "loss"
+      ],
+      "additionalProperties": false
+    },
+    "ParetoPoint": {
+      "type": "object",
+      "properties": {
+        "quality": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite 汇总 Trace 的样本均分、单题平均费用、P95 延迟 · quality"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 汇总 Trace 的样本均分、单题平均费用、P95 延迟 · cost_usd"
+        },
+        "p95_latency_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 汇总 Trace 的样本均分、单题平均费用、P95 延迟 · p95_latency_ms"
+        }
+      },
+      "required": [
+        "quality",
+        "cost_usd",
+        "p95_latency_ms"
+      ],
+      "additionalProperties": false
+    },
+    "BaselineMetric": {
+      "type": "object",
+      "properties": {
+        "mean": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · mean"
+        },
+        "std": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · std"
+        },
+        "repeats": {
+          "const": 3,
+          "description": "Stage 2 eval_suite 按 ADR-002 汇总 B0 的三次重复"
+        },
+        "pareto": {
+          "$ref": "#/$defs/ParetoPoint",
+          "description": "Stage 2 eval_suite 由 Trace 成本、延迟和质量计算散点"
+        }
+      },
+      "required": [
+        "mean",
+        "std",
+        "repeats",
+        "pareto"
+      ],
+      "additionalProperties": false
+    },
+    "CoreMetric": {
+      "type": "object",
+      "properties": {
+        "mean": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · mean"
+        },
+        "std": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · std"
+        },
+        "repeats": {
+          "const": 3,
+          "description": "Stage 2 eval_suite 按 ADR-002 汇总 B2、B3 的三次重复"
+        },
+        "paired": {
+          "$ref": "#/$defs/PairCounts",
+          "description": "Stage 2 eval_suite 按 ADR-002 与指定档位配对"
+        },
+        "pareto": {
+          "$ref": "#/$defs/ParetoPoint",
+          "description": "Stage 2 eval_suite 由 Trace 成本、延迟和质量计算散点"
+        }
+      },
+      "required": [
+        "mean",
+        "std",
+        "repeats",
+        "pareto",
+        "paired"
+      ],
+      "additionalProperties": false
+    },
+    "Metric": {
+      "type": "object",
+      "properties": {
+        "mean": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · mean"
+        },
+        "std": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · std"
+        },
+        "repeats": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 eval_suite 聚合重复轮次的 sample_score · repeats"
+        },
+        "paired": {
+          "$ref": "#/$defs/PairCounts",
+          "description": "Stage 2 eval_suite 按 ADR-002 与指定档位配对"
+        },
+        "pareto": {
+          "$ref": "#/$defs/ParetoPoint",
+          "description": "Stage 2 eval_suite 由 Trace 成本、延迟和质量计算散点"
+        }
+      },
+      "required": [
+        "mean",
+        "std",
+        "repeats",
+        "pareto",
+        "paired"
+      ],
+      "additionalProperties": false
+    },
+    "Slice": {
+      "type": "object",
+      "properties": {
+        "repo_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · repo_id"
+        },
+        "split": {
+          "type": "string",
+          "enum": [
+            "dev",
+            "holdout"
+          ],
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · split"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "ALL",
+            "C1",
+            "C2",
+            "C3",
+            "C4"
+          ],
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · category"
+        },
+        "B0": {
+          "$ref": "#/$defs/BaselineMetric",
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · B0"
+        },
+        "B1": {
+          "$ref": "#/$defs/Metric",
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · B1"
+        },
+        "B2": {
+          "$ref": "#/$defs/CoreMetric",
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · B2"
+        },
+        "B3": {
+          "$ref": "#/$defs/CoreMetric",
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · B3"
+        },
+        "B4": {
+          "$ref": "#/$defs/Metric",
+          "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · B4"
+        }
+      },
+      "required": [
+        "repo_id",
+        "split",
+        "category",
+        "B0",
+        "B1",
+        "B2",
+        "B3"
+      ],
+      "additionalProperties": false
+    },
+    "EvalSummary": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "real"
+          ],
+          "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+        },
+        "is_contract_preview": {
+          "type": "boolean",
+          "description": "Stage 2 只读 API 根据来源设置预览标记"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite 写入 eval_summary.json · run_id"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slice"
+          },
+          "minItems": 1,
+          "description": "Stage 2 eval_suite 写入 eval_summary.json · groups"
+        }
+      },
+      "required": [
+        "mode",
+        "is_contract_preview",
+        "run_id",
+        "groups"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "run_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 eval_suite 写入 eval_summary.json · run_id"
+            },
+            "groups": {
+              "items": {
+                "properties": {
+                  "repo_id": {
+                    "pattern": "^FIXTURE_.+",
+                    "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · repo_id"
+                  }
+                }
+              },
+              "description": "Stage 2 eval_suite 写入 eval_summary.json · groups"
+            },
+            "mode": {
+              "const": "preview",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": true,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        },
+        {
+          "properties": {
+            "run_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 eval_suite 写入 eval_summary.json · run_id"
+            },
+            "groups": {
+              "items": {
+                "properties": {
+                  "repo_id": {
+                    "pattern": "^(?!FIXTURE_)",
+                    "description": "Stage 2 eval_suite 按仓库、切分、题型分组的 eval_summary.json · repo_id"
+                  }
+                }
+              },
+              "description": "Stage 2 eval_suite 写入 eval_summary.json · groups"
+            },
+            "mode": {
+              "const": "real",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": false,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        }
+      ]
+    },
+    "GraphNode": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.graph 符号表与源码定位 · node_id"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.graph 符号表与源码定位 · symbol"
+        },
+        "file_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.graph 符号表与源码定位 · file_path"
+        },
+        "start_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 code_harness.graph 符号表与源码定位 · start_line"
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 code_harness.graph 符号表与源码定位 · end_line"
+        }
+      },
+      "required": [
+        "node_id",
+        "symbol",
+        "file_path",
+        "start_line",
+        "end_line"
+      ],
+      "additionalProperties": false
+    },
+    "GraphEdge": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.graph 邻接边表 · source_id"
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.graph 邻接边表 · target_id"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "DEFINES",
+            "EXPORTS",
+            "IMPORTS",
+            "INHERITS",
+            "DIRECT_CALLS",
+            "DOC_MENTIONS",
+            "REGISTRY_EVENT_LINK"
+          ],
+          "description": "Stage 2 code_harness.graph 邻接边表 · kind"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 code_harness.graph 邻接边表 · confidence"
+        }
+      },
+      "required": [
+        "source_id",
+        "target_id",
+        "kind",
+        "confidence"
+      ],
+      "additionalProperties": false
+    },
+    "GraphSubgraph": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphNode"
+          },
+          "description": "Stage 2 code_harness.router 召回子图快照 · nodes"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphEdge"
+          },
+          "description": "Stage 2 code_harness.router 召回子图快照 · edges"
+        }
+      },
+      "required": [
+        "nodes",
+        "edges"
+      ],
+      "additionalProperties": false
+    },
+    "Citation": {
+      "type": "object",
+      "properties": {
+        "repo_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · repo_id"
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$",
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · commit_sha"
+        },
+        "file_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · file_path"
+        },
+        "start_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · start_line"
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · end_line"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · symbol"
+        },
+        "excerpt": {
+          "type": "string",
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · excerpt"
+        },
+        "excerpt_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · excerpt_hash"
+        },
+        "path_exists": {
+          "type": "boolean",
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · path_exists"
+        },
+        "lines_valid": {
+          "type": "boolean",
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · lines_valid"
+        },
+        "symbol_hit": {
+          "type": "boolean",
+          "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · symbol_hit"
+        }
+      },
+      "required": [
+        "repo_id",
+        "commit_sha",
+        "file_path",
+        "start_line",
+        "end_line",
+        "symbol",
+        "excerpt",
+        "excerpt_hash",
+        "path_exists",
+        "lines_valid",
+        "symbol_hit"
+      ],
+      "additionalProperties": false
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 QueryExecutor 单次调用计量及计时器 · step"
+        },
+        "prompt_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 QueryExecutor 单次调用计量及计时器 · prompt_tokens"
+        },
+        "completion_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 QueryExecutor 单次调用计量及计时器 · completion_tokens"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 QueryExecutor 单次调用计量及计时器 · cost_usd"
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 QueryExecutor 单次调用计量及计时器 · latency_ms"
+        }
+      },
+      "required": [
+        "step",
+        "prompt_tokens",
+        "completion_tokens",
+        "cost_usd",
+        "latency_ms"
+      ],
+      "additionalProperties": false
+    },
+    "TraceRecord": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "real"
+          ],
+          "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+        },
+        "is_contract_preview": {
+          "type": "boolean",
+          "description": "Stage 2 只读 API 根据来源设置预览标记"
+        },
+        "trace_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · trace_id"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · run_id"
+        },
+        "sample_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · sample_id"
+        },
+        "repo_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · repo_id"
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$",
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · commit_sha"
+        },
+        "split": {
+          "type": "string",
+          "enum": [
+            "dev",
+            "holdout"
+          ],
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · split"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "C1",
+            "C2",
+            "C3",
+            "C4"
+          ],
+          "description": "Stage 2 eval_suite 题目元数据中 C1–C4 前缀"
+        },
+        "baseline": {
+          "type": "string",
+          "enum": [
+            "B0",
+            "B1",
+            "B2",
+            "B3",
+            "B4"
+          ],
+          "description": "Stage 2 eval_suite 当前消融档位"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · query"
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · answer"
+        },
+        "route_type": {
+          "type": "string",
+          "enum": [
+            "FAST_SINGLE_HOP",
+            "DEEP_MULTI_HOP",
+            "CONFLICT_AUDIT",
+            "OUT_OF_SCOPE"
+          ],
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · route_type"
+        },
+        "executor": {
+          "type": "string",
+          "enum": [
+            "deepseek_api",
+            "codex_cli",
+            "dsh"
+          ],
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · executor"
+        },
+        "escalated": {
+          "type": "boolean",
+          "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · escalated"
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "Stage 2 eval_suite 联合裁判判定"
+        },
+        "graph": {
+          "$ref": "#/$defs/GraphSubgraph",
+          "description": "Stage 2 code_harness.router 快照"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "description": "Stage 2 code_harness.verifier 逐条校验结果"
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Usage"
+          },
+          "minItems": 1,
+          "description": "Stage 2 QueryExecutor 按步骤写入调用账单"
+        },
+        "sample_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite 按 ADR-002 连续复合分或 C4 拒答规则计分"
+        }
+      },
+      "required": [
+        "mode",
+        "is_contract_preview",
+        "trace_id",
+        "run_id",
+        "sample_id",
+        "repo_id",
+        "commit_sha",
+        "split",
+        "category",
+        "baseline",
+        "query",
+        "answer",
+        "route_type",
+        "executor",
+        "escalated",
+        "passed",
+        "graph",
+        "citations",
+        "usage",
+        "sample_score"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "trace_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · trace_id"
+            },
+            "run_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · run_id"
+            },
+            "sample_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · sample_id"
+            },
+            "repo_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · repo_id"
+            },
+            "graph": {
+              "properties": {
+                "nodes": {
+                  "items": {
+                    "properties": {
+                      "node_id": {
+                        "pattern": "^FIXTURE_.+",
+                        "description": "Stage 2 code_harness.graph 符号表与源码定位 · node_id"
+                      }
+                    }
+                  },
+                  "description": "Stage 2 code_harness.router 召回子图快照 · nodes"
+                },
+                "edges": {
+                  "items": {
+                    "properties": {
+                      "source_id": {
+                        "pattern": "^FIXTURE_.+",
+                        "description": "Stage 2 code_harness.graph 邻接边表 · source_id"
+                      },
+                      "target_id": {
+                        "pattern": "^FIXTURE_.+",
+                        "description": "Stage 2 code_harness.graph 邻接边表 · target_id"
+                      }
+                    }
+                  },
+                  "description": "Stage 2 code_harness.router 召回子图快照 · edges"
+                }
+              },
+              "description": "Stage 2 code_harness.router 快照"
+            },
+            "citations": {
+              "items": {
+                "properties": {
+                  "repo_id": {
+                    "pattern": "^FIXTURE_.+",
+                    "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · repo_id"
+                  }
+                }
+              },
+              "description": "Stage 2 code_harness.verifier 逐条校验结果"
+            },
+            "mode": {
+              "const": "preview",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": true,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        },
+        {
+          "properties": {
+            "trace_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · trace_id"
+            },
+            "run_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · run_id"
+            },
+            "sample_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · sample_id"
+            },
+            "repo_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 code_harness.router 写入 traces/*.jsonl · repo_id"
+            },
+            "graph": {
+              "properties": {
+                "nodes": {
+                  "items": {
+                    "properties": {
+                      "node_id": {
+                        "pattern": "^(?!FIXTURE_)",
+                        "description": "Stage 2 code_harness.graph 符号表与源码定位 · node_id"
+                      }
+                    }
+                  },
+                  "description": "Stage 2 code_harness.router 召回子图快照 · nodes"
+                },
+                "edges": {
+                  "items": {
+                    "properties": {
+                      "source_id": {
+                        "pattern": "^(?!FIXTURE_)",
+                        "description": "Stage 2 code_harness.graph 邻接边表 · source_id"
+                      },
+                      "target_id": {
+                        "pattern": "^(?!FIXTURE_)",
+                        "description": "Stage 2 code_harness.graph 邻接边表 · target_id"
+                      }
+                    }
+                  },
+                  "description": "Stage 2 code_harness.router 召回子图快照 · edges"
+                }
+              },
+              "description": "Stage 2 code_harness.router 快照"
+            },
+            "citations": {
+              "items": {
+                "properties": {
+                  "repo_id": {
+                    "pattern": "^(?!FIXTURE_)",
+                    "description": "Stage 2 code_harness.verifier 对固定提交的行级校验与摘录 · repo_id"
+                  }
+                }
+              },
+              "description": "Stage 2 code_harness.verifier 逐条校验结果"
+            },
+            "mode": {
+              "const": "real",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": false,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        }
+      ]
+    },
+    "FailureCounts": {
+      "type": "object",
+      "properties": {
+        "ROUTER_UNDER_TRIGGER": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 在 Dev Trace 上按失败类型聚合 · ROUTER_UNDER_TRIGGER"
+        },
+        "ROUTER_OVER_TRIGGER": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 在 Dev Trace 上按失败类型聚合 · ROUTER_OVER_TRIGGER"
+        },
+        "GRAPH_HOP_MISSING": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 在 Dev Trace 上按失败类型聚合 · GRAPH_HOP_MISSING"
+        },
+        "SYMBOL_DISAMBIGUATION_ERR": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 在 Dev Trace 上按失败类型聚合 · SYMBOL_DISAMBIGUATION_ERR"
+        },
+        "CITATION_HALLUCINATION": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 在 Dev Trace 上按失败类型聚合 · CITATION_HALLUCINATION"
+        },
+        "FALSE_ABSTENTION_OR_OVERCONFIDENCE": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 eval_suite 在 Dev Trace 上按失败类型聚合 · FALSE_ABSTENTION_OR_OVERCONFIDENCE"
+        }
+      },
+      "required": [
+        "ROUTER_UNDER_TRIGGER",
+        "ROUTER_OVER_TRIGGER",
+        "GRAPH_HOP_MISSING",
+        "SYMBOL_DISAMBIGUATION_ERR",
+        "CITATION_HALLUCINATION",
+        "FALSE_ABSTENTION_OR_OVERCONFIDENCE"
+      ],
+      "additionalProperties": false
+    },
+    "Round": {
+      "type": "object",
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 eval_suite.evolution.gate 每轮聚合结果 · round"
+        },
+        "dev_mean": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite.evolution.gate 每轮聚合结果 · dev_mean"
+        },
+        "holdout_mean": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Stage 2 eval_suite.evolution.gate 每轮聚合结果 · holdout_mean"
+        },
+        "failures": {
+          "$ref": "#/$defs/FailureCounts",
+          "description": "Stage 2 eval_suite.evolution.gate 每轮聚合结果 · failures"
+        }
+      },
+      "required": [
+        "round",
+        "dev_mean",
+        "holdout_mean",
+        "failures"
+      ],
+      "additionalProperties": false
+    },
+    "Proposal": {
+      "type": "object",
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite.evolution 策略版本差异与 gate 判决 · proposal_id"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stage 2 eval_suite.evolution 策略版本差异与 gate 判决 · round"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PROMOTED",
+            "REJECTED_OVERFIT",
+            "REJECTED_GUARDRAIL"
+          ],
+          "description": "Stage 2 eval_suite.evolution 策略版本差异与 gate 判决 · status"
+        },
+        "config_diff": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite.evolution 策略版本差异与 gate 判决 · config_diff"
+        }
+      },
+      "required": [
+        "proposal_id",
+        "round",
+        "status",
+        "config_diff"
+      ],
+      "additionalProperties": false
+    },
+    "FailureCase": {
+      "type": "object",
+      "properties": {
+        "trace_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite.evolution 关联 Dev 失败与复跑记录 · trace_id"
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "ROUTER_UNDER_TRIGGER",
+            "ROUTER_OVER_TRIGGER",
+            "GRAPH_HOP_MISSING",
+            "SYMBOL_DISAMBIGUATION_ERR",
+            "CITATION_HALLUCINATION",
+            "FALSE_ABSTENTION_OR_OVERCONFIDENCE"
+          ],
+          "description": "Stage 2 eval_suite.evolution 关联 Dev 失败与复跑记录 · cause"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite.evolution 关联 Dev 失败与复跑记录 · action"
+        },
+        "rerun_result": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite.evolution 关联 Dev 失败与复跑记录 · rerun_result"
+        }
+      },
+      "required": [
+        "trace_id",
+        "cause",
+        "action",
+        "rerun_result"
+      ],
+      "additionalProperties": false
+    },
+    "EvolutionHistory": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "real"
+          ],
+          "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+        },
+        "is_contract_preview": {
+          "type": "boolean",
+          "description": "Stage 2 只读 API 根据来源设置预览标记"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · run_id"
+        },
+        "rounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Round"
+          },
+          "minItems": 1,
+          "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · rounds"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Proposal"
+          },
+          "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · proposals"
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FailureCase"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · cases"
+        }
+      },
+      "required": [
+        "mode",
+        "is_contract_preview",
+        "run_id",
+        "rounds",
+        "proposals",
+        "cases"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "run_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · run_id"
+            },
+            "proposals": {
+              "items": {
+                "properties": {
+                  "proposal_id": {
+                    "pattern": "^FIXTURE_.+",
+                    "description": "Stage 2 eval_suite.evolution 策略版本差异与 gate 判决 · proposal_id"
+                  }
+                }
+              },
+              "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · proposals"
+            },
+            "cases": {
+              "items": {
+                "properties": {
+                  "trace_id": {
+                    "pattern": "^FIXTURE_.+",
+                    "description": "Stage 2 eval_suite.evolution 关联 Dev 失败与复跑记录 · trace_id"
+                  }
+                }
+              },
+              "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · cases"
+            },
+            "mode": {
+              "const": "preview",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": true,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        },
+        {
+          "properties": {
+            "run_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · run_id"
+            },
+            "proposals": {
+              "items": {
+                "properties": {
+                  "proposal_id": {
+                    "pattern": "^(?!FIXTURE_)",
+                    "description": "Stage 2 eval_suite.evolution 策略版本差异与 gate 判决 · proposal_id"
+                  }
+                }
+              },
+              "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · proposals"
+            },
+            "cases": {
+              "items": {
+                "properties": {
+                  "trace_id": {
+                    "pattern": "^(?!FIXTURE_)",
+                    "description": "Stage 2 eval_suite.evolution 关联 Dev 失败与复跑记录 · trace_id"
+                  }
+                }
+              },
+              "description": "Stage 2 eval_suite.evolution 写入 evolution_history.json · cases"
+            },
+            "mode": {
+              "const": "real",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": false,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        }
+      ]
+    },
+    "StateCounts": {
+      "type": "object",
+      "properties": {
+        "PENDING": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 按 status 分组计数 · PENDING"
+        },
+        "RUNNING": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 按 status 分组计数 · RUNNING"
+        },
+        "INDEXED": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 按 status 分组计数 · INDEXED"
+        },
+        "DONE": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 按 status 分组计数 · DONE"
+        },
+        "QUARANTINED": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 按 status 分组计数 · QUARANTINED"
+        }
+      },
+      "required": [
+        "PENDING",
+        "RUNNING",
+        "INDEXED",
+        "DONE",
+        "QUARANTINED"
+      ],
+      "additionalProperties": false
+    },
+    "RepoStatus": {
+      "type": "object",
+      "properties": {
+        "repo_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · repo_id"
+        },
+        "commit_sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$",
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · commit_sha"
+        },
+        "split": {
+          "type": "string",
+          "enum": [
+            "dev",
+            "holdout"
+          ],
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · split"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "RUNNING",
+            "INDEXED",
+            "DONE",
+            "QUARANTINED"
+          ],
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · status"
+        },
+        "elapsed_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · elapsed_ms"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · cost_usd"
+        },
+        "quarantine_reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · quarantine_reason"
+        }
+      },
+      "required": [
+        "repo_id",
+        "commit_sha",
+        "split",
+        "status",
+        "elapsed_ms",
+        "cost_usd"
+      ],
+      "additionalProperties": false
+    },
+    "BatchSummary": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "real"
+          ],
+          "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+        },
+        "is_contract_preview": {
+          "type": "boolean",
+          "description": "Stage 2 只读 API 根据来源设置预览标记"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stage 2 code_harness.batch SQLite 批次账本汇总 · run_id"
+        },
+        "counts": {
+          "$ref": "#/$defs/StateCounts",
+          "description": "Stage 2 code_harness.batch SQLite 批次账本汇总 · counts"
+        },
+        "resume_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 批次账本汇总 · resume_count"
+        },
+        "budget_used_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 code_harness.batch SQLite 批次账本汇总 · budget_used_usd"
+        },
+        "budget_cap_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stage 2 manifests.max_cost_usd 全局预算"
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoStatus"
+          },
+          "description": "Stage 2 code_harness.batch 账本提供仓库切换列表"
+        }
+      },
+      "required": [
+        "mode",
+        "is_contract_preview",
+        "run_id",
+        "counts",
+        "resume_count",
+        "budget_used_usd",
+        "budget_cap_usd",
+        "repos"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "run_id": {
+              "pattern": "^FIXTURE_.+",
+              "description": "Stage 2 code_harness.batch SQLite 批次账本汇总 · run_id"
+            },
+            "repos": {
+              "items": {
+                "properties": {
+                  "repo_id": {
+                    "pattern": "^FIXTURE_.+",
+                    "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · repo_id"
+                  }
+                }
+              },
+              "description": "Stage 2 code_harness.batch 账本提供仓库切换列表"
+            },
+            "mode": {
+              "const": "preview",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": true,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        },
+        {
+          "properties": {
+            "run_id": {
+              "pattern": "^(?!FIXTURE_)",
+              "description": "Stage 2 code_harness.batch SQLite 批次账本汇总 · run_id"
+            },
+            "repos": {
+              "items": {
+                "properties": {
+                  "repo_id": {
+                    "pattern": "^(?!FIXTURE_)",
+                    "description": "Stage 2 code_harness.batch SQLite 仓库账本及清单 · repo_id"
+                  }
+                }
+              },
+              "description": "Stage 2 code_harness.batch 账本提供仓库切换列表"
+            },
+            "mode": {
+              "const": "real",
+              "description": "Stage 2 只读 API 选择 reports 或 fixtures 数据源"
+            },
+            "is_contract_preview": {
+              "const": false,
+              "description": "Stage 2 只读 API 根据来源设置预览标记"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

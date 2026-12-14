@@ -1,0 +1,31 @@
+# Secrets & local env (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.turbo/
+
+# Local caches, cloned benchmark target repos & DB files
+.cache/
+data/cloned_repos/
+data/indices/
+*.sqlite
+*.sqlite3
+*.db
+.DS_Store

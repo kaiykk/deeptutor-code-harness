@@ -1,0 +1,637 @@
+{
+  "mode": "preview",
+  "is_contract_preview": true,
+  "run_id": "FIXTURE_PILOT",
+  "groups": [
+    {
+      "repo_id": "FIXTURE_MAPLE",
+      "split": "dev",
+      "category": "ALL",
+      "B0": {
+        "mean": 0.43,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.43,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.5,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.5,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 6,
+          "tie": 9,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 10,
+          "tie": 5,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.69,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.69,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 5,
+          "tie": 10,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_MAPLE",
+      "split": "dev",
+      "category": "C1",
+      "B0": {
+        "mean": 0.43,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.43,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.5,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.5,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 3,
+          "tie": 1,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.69,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.69,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 1,
+          "tie": 3,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_MAPLE",
+      "split": "dev",
+      "category": "C2",
+      "B0": {
+        "mean": 0.43,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.43,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.5,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.5,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 3,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 3,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.69,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.69,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 2,
+          "tie": 3,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_MAPLE",
+      "split": "dev",
+      "category": "C3",
+      "B0": {
+        "mean": 0.43,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.43,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.5,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.5,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 1,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.69,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.69,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_MAPLE",
+      "split": "dev",
+      "category": "C4",
+      "B0": {
+        "mean": 0.43,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.43,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.5,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.5,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 1,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.69,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.69,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_CEDAR",
+      "split": "holdout",
+      "category": "ALL",
+      "B0": {
+        "mean": 0.37,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.37,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.44,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.44,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 6,
+          "tie": 9,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.57,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.57,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 10,
+          "tie": 5,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 5,
+          "tie": 10,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_CEDAR",
+      "split": "holdout",
+      "category": "C1",
+      "B0": {
+        "mean": 0.37,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.37,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.44,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.44,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.57,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.57,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 3,
+          "tie": 1,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 1,
+          "tie": 3,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_CEDAR",
+      "split": "holdout",
+      "category": "C2",
+      "B0": {
+        "mean": 0.37,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.37,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.44,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.44,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 3,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.57,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.57,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 3,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 2,
+          "tie": 3,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_CEDAR",
+      "split": "holdout",
+      "category": "C3",
+      "B0": {
+        "mean": 0.37,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.37,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.44,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.44,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.57,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.57,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 1,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "repo_id": "FIXTURE_CEDAR",
+      "split": "holdout",
+      "category": "C4",
+      "B0": {
+        "mean": 0.37,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.37,
+          "cost_usd": 0.002,
+          "p95_latency_ms": 930
+        }
+      },
+      "B1": {
+        "mean": 0.44,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.44,
+          "cost_usd": 0.001,
+          "p95_latency_ms": 620
+        },
+        "paired": {
+          "against": "B0",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      },
+      "B2": {
+        "mean": 0.57,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.57,
+          "cost_usd": 0.003,
+          "p95_latency_ms": 1250
+        },
+        "paired": {
+          "against": "B0",
+          "win": 2,
+          "tie": 1,
+          "loss": 0
+        }
+      },
+      "B3": {
+        "mean": 0.63,
+        "std": 0.01,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.63,
+          "cost_usd": 0.0025,
+          "p95_latency_ms": 1140
+        },
+        "paired": {
+          "against": "B2",
+          "win": 1,
+          "tie": 2,
+          "loss": 0
+        }
+      }
+    }
+  ]
+}

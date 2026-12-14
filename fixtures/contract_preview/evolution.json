@@ -1,0 +1,86 @@
+{
+  "mode": "preview",
+  "is_contract_preview": true,
+  "run_id": "FIXTURE_PILOT",
+  "rounds": [
+    {
+      "round": 1,
+      "dev_mean": 0.69,
+      "holdout_mean": 0.63,
+      "failures": {
+        "ROUTER_UNDER_TRIGGER": 1,
+        "ROUTER_OVER_TRIGGER": 0,
+        "GRAPH_HOP_MISSING": 2,
+        "SYMBOL_DISAMBIGUATION_ERR": 1,
+        "CITATION_HALLUCINATION": 1,
+        "FALSE_ABSTENTION_OR_OVERCONFIDENCE": 0
+      }
+    },
+    {
+      "round": 2,
+      "dev_mean": 0.75,
+      "holdout_mean": 0.57,
+      "failures": {
+        "ROUTER_UNDER_TRIGGER": 1,
+        "ROUTER_OVER_TRIGGER": 0,
+        "GRAPH_HOP_MISSING": 1,
+        "SYMBOL_DISAMBIGUATION_ERR": 1,
+        "CITATION_HALLUCINATION": 1,
+        "FALSE_ABSTENTION_OR_OVERCONFIDENCE": 0
+      }
+    },
+    {
+      "round": 3,
+      "dev_mean": 0.71,
+      "holdout_mean": 0.63,
+      "failures": {
+        "ROUTER_UNDER_TRIGGER": 1,
+        "ROUTER_OVER_TRIGGER": 0,
+        "GRAPH_HOP_MISSING": 0,
+        "SYMBOL_DISAMBIGUATION_ERR": 1,
+        "CITATION_HALLUCINATION": 1,
+        "FALSE_ABSTENTION_OR_OVERCONFIDENCE": 0
+      }
+    }
+  ],
+  "proposals": [
+    {
+      "proposal_id": "FIXTURE_POLICY_1",
+      "round": 1,
+      "status": "PROMOTED",
+      "config_diff": "- depth: 1\n+ depth: 2"
+    },
+    {
+      "proposal_id": "FIXTURE_POLICY_2",
+      "round": 2,
+      "status": "REJECTED_OVERFIT",
+      "config_diff": "- min_confidence: 0.7\n+ min_confidence: 0.9"
+    },
+    {
+      "proposal_id": "FIXTURE_POLICY_3",
+      "round": 3,
+      "status": "REJECTED_GUARDRAIL",
+      "config_diff": "- max_reads: 2\n+ max_reads: 3"
+    }
+  ],
+  "cases": [
+    {
+      "trace_id": "FIXTURE_TRACE_1",
+      "cause": "ROUTER_UNDER_TRIGGER",
+      "action": "Expand callers",
+      "rerun_result": "Found helper.py"
+    },
+    {
+      "trace_id": "FIXTURE_TRACE_2",
+      "cause": "CITATION_HALLUCINATION",
+      "action": "Recheck symbol",
+      "rerun_result": "Invalid symbol rejected"
+    },
+    {
+      "trace_id": "FIXTURE_TRACE_3",
+      "cause": "SYMBOL_DISAMBIGUATION_ERR",
+      "action": "Prioritize imported definition",
+      "rerun_result": "Conflict surfaced"
+    }
+  ]
+}

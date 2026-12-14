@@ -1,0 +1,44 @@
+base
+18701 /health [200, '{"status":"ready"}']
+18702 / [307, '/chat']
+18702 /chat [200, 26887]
+boot_s 1.968
+services 2 processes 4 rss_MiB 1298.4
+stop_s 0.184 exit [-15, 0] ports_left []
+A
+18701 /health [200, '{"status":"ready"}']
+18702 / [307, '/chat']
+18702 /chat [200, 26887]
+boot_s 3.564
+response [200, [('data: end', 35.018)]]
+response [200, [('data: begin', 0.015), ('data: end', 35.021)]]
+services 2 processes 4 rss_MiB 1497.4
+stop_s 0.131 exit [-15, 0] ports_left []
+B
+18701 /health [200, '{"status":"ready"}']
+18702 / [307, '/chat']
+18702 /chat [200, 26887]
+boot_s 3.293
+response [200, [('data: end', 35.102)]]
+response [200, [('data: begin', 0.101), ('data: end', 35.104)]]
+services 3 processes 6 rss_MiB 1554.2
+stop_s 0.186 exit [-15, 0, -15] ports_left []
+C
+18701 /health [200, '{"status":"ready"}']
+18702 / [307, '/chat']
+18702 /chat [200, 26887]
+boot_s 3.284
+worker_s 1.765 [200, '{"imports":4}']
+response [200, [('data: end', 35.011)]]
+response [200, [('data: begin', 0.005), ('data: end', 35.008)]]
+services 2 processes 5 rss_MiB 1642.5
+stop_s 0.129 exit [-15, 0] ports_left []
+D
+18701 /health [200, '{"status":"ready"}']
+18704 / [307, '/chat']
+18704 /chat [200, 26887]
+boot_s 3.323
+response [200, [('data: end', 35.023)]]
+response [200, [('data: begin', 0.022), ('data: end', 35.023)]]
+services 4 processes 7 rss_MiB 1733.1
+stop_s 0.168 exit [-15, 0, -15, 0] ports_left []

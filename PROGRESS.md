@@ -1,0 +1,38 @@
+# PROGRESS.md — CodeTutor Harness 跨工具共享进度
+
+## 当前状态
+- **阶段**：`STAGE_2_ACTIVE`（Gate 0 与 Gate 1 均已通过独立复验与用户拍板；Stage 0 与 Stage 1 已合并至 `main` 并完成发版隐私脱敏；正在并行推进 GitHub 首次自动推送与 Stage 2A/2B/2C 后端核心引擎）。
+- **远端发布策略**：用户已授权每个阶段验收合格后，通过 `scripts/check_publish_hygiene.py` 隐私与路径零泄露检查并自动推送至 GitHub `kaiykk/deeptutor-code-harness`。
+- **当前活跃任务**：
+  - `Stage 0` · 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
+  - `Stage 1`（Pure-Web `/eval-lab` 4 视图 + 变体 A 只读 HTTP API）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，Gate 1 用户拍板通过，已合入 `main`）
+  - `Stage 1.5`（GitHub 发布质检脚本与首次自动推送 `kaiykk/deeptutor-code-harness`）· 认领工具：`codex`（`gpt-6.3-astra / xhigh`）· 状态：`IN_PROGRESS`
+  - `Stage 2A`（三层 Code-GraphRAG + 检索路由 + 行级确定性校验 + DeepSeek API Executor）· 认领工具：`codex`（`gpt-6.3-astra / xhigh`）· 状态：`IN_PROGRESS`
+  - `Stage 2B`（`2→200` 仓断点续跑批处理 Harness + AST 零人工任务合成器）· 认领工具：`codex`（`gpt-6.3-astra / xhigh`）· 状态：`IN_PROGRESS`
+  - `Stage 2C`（独立真实源 30 题黄金集 + B0–B3 评测管线 + RAGAS/DeepEval + Holdout 盲锁自进化门控）· 认领工具：`codex`（`gpt-6.3-astra / xhigh`）· 状态：`IN_PROGRESS`
+- **分工模式**：Antigravity (`agy`) 负责 ADR 门控审查、Orca 阶段编排与独立复验；Codex (`codex`，`gpt-6.3-astra / xhigh`) 在隔离 Worktree 并行实现、验收后执行发版质检并自动推送 GitHub；用户在关键 Gate 拍板。
+
+---
+
+## 进度日志
+
+### 2026-12-14 · agy · Gate 1 独立复验与用户通过、隐私路径脱敏、启动 GitHub 自动推送与 Stage 2 并行施工
+- **已完成事项**：
+  1. 独立复验 Stage 1 交付物（`pytest` 29/29 通过、严格 `tsc --noEmit` 0 错、Playwright 3/3 通过、Orca 浏览器控制台 0 错、上游后端 0 改、冻结契约 0 改、前端静态导入 fixture 0 处、6 张 `1440×900` 截图逐张审看通过），用户确认 **通过 Gate 1**。
+  2. 将 Stage 1 合并至 `main`，放行 Orca Gate 1 并释放 Stage 1 Worker；同时完成所有受跟踪文件的本机绝对路径与主机名脱敏，重置基线作者为 GitHub noreply 邮箱（零本地路径、零凭据进入 GitHub 历史）。
+  3. 同步写入「阶段验收合格后先过隐私/路径扫描再自动 push 至 `kaiykk/deeptutor-code-harness`」协作规则。
+  4. 并行派发 4 个隔离 Worktree Codex Worker（均为 `gpt-6.3-astra / xhigh`）：`Stage 1.5`（发版质检 + 建仓首推）、`Stage 2A`、`Stage 2B`、`Stage 2C`，并挂载 **Gate 2** 阻塞 Stage 3 真跑。
+- **证据等级**：`INDEPENDENTLY_VERIFIED`（Stage 1 全项复验通过，发版路径与密钥扫描 0 命中）。
+- **下一步原子动作**：等待 `Stage 1.5` 完成首次 GitHub 推送及 `Stage 2A/2B/2C` 完成单测自验后，进入 Gate 2 独立复核并自动推送 Stage 2 成果。
+
+### 2026-12-14 · codex · Stage 1 Pure-Web `/eval-lab` 与变体 A 只读 API 交付
+- **产物**：`adapters/deeptutor/app.py`、`adapters/deeptutor/eval_lab.py`、`scripts/dev_web.py`、`upstream/deeptutor/web/app/(workspace)/eval-lab/*`（7 新增 + 侧栏 2 处挂载）、`tests/test_eval_lab_api.py`、`tests/e2e/eval_lab.spec.ts`、`artifacts/stage1_ui/`（6 张 1440×900 PNG + `browser_verification.json`）、`docs/STAGE1_EVAL_LAB.md`。
+- **证据等级**：`INDEPENDENTLY_VERIFIED`（Codex 自测 + Antigravity 独立复验全部通过，已合并 `main`）。
+
+### 2026-12-14 · agy & codex · Stage 0 底座探针、4 变体实测、ADR-003 在线冒烟与 Gate 0 签字通过
+- **已完成事项**：
+  1. 锁定纯 Web 版 `HKUDS/DeepTutor` v1.7.7（`1961fbe`）与组合 A 两仓 SHA（`bytedance/deer-flow@ae80d6ad` Dev + `deepseek-ai/deepseek-harness@5cbf6b8d` Holdout）。
+  2. 完成 `ADR-001` 四变体实测（259 包零冲突，原版代理 30 分钟超时，8 次 35s 延迟/SSE 全 200），正式采纳 **变体 A（外层 `FastAPI app.mount`，0 改上游后端，保留 C 作退路）**。
+  3. 完成 `ADR-003` 本地 `BAAI/bge-m3` ONNX 实测与在线 1 样本 `DeepSeek API + RAGAS 0.4.4 (0.6824) + DeepEval 4.3.7 (1.0)` 冒烟测试（`PASSED`）。
+  4. `ADR-001` ~ `ADR-006` 全部签字 `ACCEPTED`，`contracts/schemas.json` + Pydantic + TS + `FIXTURE_` 样板 12/12 单测通过，Gate 0 放行并合入 `main`。
+- **证据等级**：`INDEPENDENTLY_VERIFIED`。

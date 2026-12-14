@@ -1,0 +1,1 @@
+{"files": 2, "ingestion_s": 13.133, "provider": "llamaindex", "hits": ["double.py", "square.ts"], "evidence": "def double(x): return x * 2\n\nexport const square = (n: number) => n * n;", "generation": "PENDING_USER_LOCAL_ENV_KEY"}

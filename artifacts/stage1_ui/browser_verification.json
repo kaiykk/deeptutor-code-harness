@@ -1,0 +1,226 @@
+{
+  "browser": "158.0.8127.108",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "urls": [
+    "http://127.0.0.1:18702/chat",
+    "http://127.0.0.1:18702/eval-lab",
+    "http://127.0.0.1:18702/eval-lab?dt_workspace=&mode=preview",
+    "http://127.0.0.1:18702/eval-lab?dt_workspace=&mode=real"
+  ],
+  "clicks": [
+    "Chat sidebar → Eval & Trace Lab",
+    "Inspect contract preview",
+    "Holdout",
+    "Category C2",
+    "Pareto → latency",
+    "Hover B3",
+    "Pareto → cost",
+    "Dev",
+    "Category ALL",
+    "Traces",
+    "All routes → FAST_SINGLE_HOP",
+    "All categories → C1",
+    "All executors → dsh",
+    "All executors → deepseek_api",
+    "All routes → all",
+    "All categories → all",
+    "All results → Fail",
+    "Trace 2",
+    "Select double on failed citation",
+    "All results → all",
+    "Trace 5",
+    "Select double on verified citation",
+    "Evolution",
+    "Round 3",
+    "REJECTED_OVERFIT",
+    "Pinned failure → Inspect Trace 2",
+    "Batch",
+    "All statuses → QUARANTINED",
+    "All statuses → all",
+    "Search maple",
+    "Open repository switcher",
+    "Repository → CEDAR",
+    "Traces",
+    "Overview",
+    "Reopen repository switcher",
+    "Repository → MAPLE",
+    "Switch repository",
+    "Quarantined repository → empty selection",
+    "Return to real data",
+    "Real → Traces",
+    "Real → Evolution",
+    "Real → Batch",
+    "Real → Overview"
+  ],
+  "requests": [
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=real&split=dev&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/batch?mode=real&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&split=dev&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/batch?mode=preview&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&split=holdout&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&split=holdout&category=C2&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&split=dev&category=C2&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&split=dev&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&route_type=FAST_SINGLE_HOP&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&category=C1&route_type=FAST_SINGLE_HOP&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&category=C1&route_type=FAST_SINGLE_HOP&executor=dsh&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&category=C1&route_type=FAST_SINGLE_HOP&executor=deepseek_api&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&executor=deepseek_api&passed=false&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&executor=deepseek_api&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/evolution?mode=preview&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=preview&repo_id=FIXTURE_CEDAR&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&repo_id=FIXTURE_CEDAR&split=holdout&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&repo_id=FIXTURE_MAPLE&split=dev&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=preview&repo_id=FIXTURE_OAK&split=dev&category=ALL&dt_workspace=",
+      "status": 204,
+      "mode": "preview",
+      "preview": true
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=real&split=dev&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/batch?mode=real&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/traces?mode=real&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/evolution?mode=real&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "url": "http://127.0.0.1:18702/api/code-harness/eval-lab/summary?mode=real&split=dev&category=ALL&dt_workspace=",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    }
+  ],
+  "console_errors": 0,
+  "page_errors": 0,
+  "screenshots": [
+    "artifacts/stage1_ui/01_real_pending.png",
+    "artifacts/stage1_ui/02_overview_ablation.png",
+    "artifacts/stage1_ui/03_trace_graph_detail.png",
+    "artifacts/stage1_ui/04_evolution_diff.png",
+    "artifacts/stage1_ui/05_batch_monitor.png",
+    "artifacts/stage1_ui/06_repo_workspace_switcher.png"
+  ]
+}
