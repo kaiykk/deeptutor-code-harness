@@ -5,6 +5,7 @@ from deeptutor.api.routers.auth import require_learning_surface
 from fastapi import Depends, FastAPI
 
 from .eval_lab import router
+from .query_api import router as query_router
 
 # Mounted applications do not inherit the parent's router dependencies.
 harness = FastAPI(
@@ -15,4 +16,5 @@ harness = FastAPI(
     openapi_url=None,
 )
 harness.include_router(router)
+harness.include_router(query_router)
 app.mount("/api/code-harness", harness)

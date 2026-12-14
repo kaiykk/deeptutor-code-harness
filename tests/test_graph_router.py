@@ -1,0 +1,596 @@
+"""Offline multi-language integration tests. No model downloads or live completions."""
+
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+
+from code_harness.contracts import TraceRecord, Usage
+from code_harness.embeddings import BgeM3Embedder, HashEmbedder
+from code_harness.executor import (
+    EXECUTORS,
+    DeepSeekApiExecutor,
+    ExecutionResult,
+    Pricing,
+    QueryExecutor,
+    RawCitation,
+)
+from code_harness.graph import build_index, load_index, namespace, parser
+from code_harness.router import (
+    HarnessPolicy,
+    append_trace,
+    classify_query,
+    grep_symbol,
+    read_file_range,
+    retrieve,
+    run_query,
+)
+from code_harness.verifier import verify_citation
+
+SHA = "a" * 40
+REPO = "team/tools"
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = Draft202012Validator(json.loads((ROOT / "contracts/schemas.json").read_text()))
+FILES = {
+    "app.py": """from lib import Base
+import lib as backend
+class Handler(Base):
+    def start(self):
+        return launch()
+
+def launch():
+    backend.dispatch()
+    bus.emit("tasks.ready")
+    bus.emit("data")
+""",
+    "lib.py": """class Base:
+    pass
+
+def dispatch():
+    return 7
+""",
+    "other.py": """def dispatch():
+    return 8
+""",
+    "client.py": """from service import Worker
+def consume():
+    worker = Worker()
+    worker.dispatch()
+""",
+    "service.py": "class Worker:\n    def dispatch(self):\n        return 9\n",
+    "plugin.ts": """import * as svc from './src/service'
+export function subscribe() {
+    bus.on("tasks.ready", svc.boot)
+    svc.boot()
+}
+""",
+    "src/service.ts": """export interface Plugin { run(): void }
+export function boot() {
+    return true
+}
+""",
+    "dup.ts": "export function boot() { return false }\n",
+    "server.js": """export function server() {
+    bus.on("data", cb)
+    bus.emit("ok")
+}
+""",
+    "http.go": "package http\nfunc Serve() int { return 1 }\n",
+    "queue.rs": "pub fn enqueue() -> bool { true }\n",
+    "settings.yaml": "max_retries: 10\n",
+    "broken.py": "def malformed(:\n    return missing(\n",
+    "README.md": "# Getting started\nCall launch to start.\n## API\nsubscribe handles tasks.ready.\n",
+}
+
+
+def populate(root, files):
+    root.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return populate(tmp_path / "source", FILES)
+
+
+@pytest.fixture
+def index(tmp_path, repo):
+    return build_index(repo, REPO, SHA, tmp_path / "indices", embedder=HashEmbedder())
+
+
+def links(index, kind):
+    g = index.graph
+    return [
+        (g.nodes[e.source_id], g.nodes[e.target_id], e.confidence)
+        for e in g.edges
+        if e.kind == kind
+    ]
+
+
+def test_structure_and_resolution(index):
+    graph = index.graph
+    assert set(graph.kinds.values()) == {
+        "File",
+        "Module",
+        "Class",
+        "Interface",
+        "Function",
+        "ConfigKey",
+        "DocSection",
+    }
+    assert graph.parse_degraded["broken.py"]
+    for node in graph.nodes.values():
+        assert 1 <= node.start_line <= node.end_line <= len(FILES[node.file_path].splitlines())
+    symbols = {n.symbol for n in graph.nodes.values()}
+    assert {
+        "Handler",
+        "subscribe",
+        "Serve",
+        "enqueue",
+        "server",
+        "Plugin",
+        "max_retries",
+    } <= symbols
+    assert any(a.symbol == "Handler" and b.symbol == "start" for a, b, _ in links(index, "DEFINES"))
+    assert any(a.symbol == "Handler" and b.symbol == "Base" for a, b, _ in links(index, "INHERITS"))
+    assert any(
+        a.file_path == "plugin.ts" and b.file_path == "src/service.ts"
+        for a, b, _ in links(index, "IMPORTS")
+    )
+    assert any(b.symbol == "subscribe" for _, b, _ in links(index, "EXPORTS"))
+    assert any(
+        a.symbol == "Getting started" and b.symbol == "launch"
+        for a, b, _ in links(index, "DOC_MENTIONS")
+    )
+    calls = links(index, "DIRECT_CALLS")
+    assert any(a.symbol == "start" and b.symbol == "launch" and w == 1 for a, b, w in calls)
+    for src, symbol, path in [
+        ("launch", "dispatch", "lib.py"),
+        ("consume", "dispatch", "service.py"),
+        ("subscribe", "boot", "src/service.ts"),
+    ]:
+        assert [
+            (b.file_path, w) for a, b, w in calls if a.symbol == src and b.symbol == symbol
+        ] == [(path, 0.75)]
+    [(a, b, w)] = links(index, "REGISTRY_EVENT_LINK")
+    assert {a.symbol, b.symbol} == {"subscribe", "launch"} and 0.6 <= w <= 0.8
+    for edge in graph.edges:
+        assert edge.confidence == 1 or 0.6 <= edge.confidence <= 0.8
+
+
+def test_grammar_absent(monkeypatch, repo, tmp_path):
+    def missing(language):
+        raise ImportError
+
+    monkeypatch.setattr(parser, "_grammar", missing)
+    idx = build_index(repo, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder())
+    assert idx.graph.parse_degraded["app.py"] and idx.graph.parse_degraded["plugin.ts"]
+    test_structure_and_resolution(idx)
+    assert idx.search("malformed")[0].node.file_path == "broken.py"
+
+
+def test_same_stem_and_same_method_do_not_escape_import_scope(tmp_path):
+    repo = populate(
+        tmp_path / "mixed",
+        {
+            "api.py": "class First:\n    def save(self): pass\nclass Second:\n    def save(self): pass",
+            "api.ts": "export function save() {}",
+            "main.py": "from api import Second\ndef start():\n    writer = Second()\n    writer.save()",
+        },
+    )
+    index = build_index(repo, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder())
+    assert {b.file_path for _, b, _ in links(index, "IMPORTS")} == {"api.py"}
+    assert [
+        (b.file_path, b.start_line)
+        for _, b, _ in links(index, "DIRECT_CALLS")
+        if b.symbol == "save"
+    ] == [("api.py", 4)]
+
+
+def test_cache_and_isolation(index, repo, tmp_path):
+    class FailIfCalled(HashEmbedder):
+        def embed(self, texts):
+            pytest.fail("cache hit should not re-embed")
+
+    other = populate(tmp_path / "second", {"alt.py": "def hidden_symbol(): return True\n"})
+    folder = index.folder.parent
+    hit = build_index(repo, REPO, SHA, folder, embedder=FailIfCalled())
+    assert hit.graph == index.graph
+    for name, sha in [("team_tools", SHA), (REPO, "b" * 40), ("team/other", "c" * 40)]:
+        second = build_index(other, name, sha, folder, embedder=HashEmbedder())
+        assert second.folder != hit.folder
+        assert {n.file_path for n in second.graph.nodes.values()} == {"alt.py"}
+        assert "launch" not in second.sparse.postings
+        # Fallback also stores a contiguous lexical chunk of this file.
+        assert len(second.vectors) == 1 + int(second.graph.parse_degraded["alt.py"])
+        assert len(second.vectors) == len(second.sparse.chunks)
+        assert all(
+            second.graph.nodes[c.node_id].file_path == "alt.py" for c in second.sparse.chunks
+        )
+        assert all(h.node.file_path == "alt.py" for h in second.search("launch"))
+    reloaded = load_index(folder, REPO, SHA, embedder=HashEmbedder())
+    assert reloaded.search("launch") == index.search("launch")
+    assert "hidden_symbol" not in reloaded.sparse.postings
+    with pytest.raises(ValueError):
+        load_index(folder, REPO, SHA)
+    for bad in ("../outside", "/root", "x//y", "x\\y"):
+        with pytest.raises(ValueError):
+            namespace(bad, SHA)
+
+
+def test_exclusions_and_tools(tmp_path):
+    files = {
+        f"{folder}/blocked.py": "def hidden(): pass"
+        for folder in [
+            ".gitignore-dir/node_modules",
+            "build",
+            "dist",
+            "vendor",
+            ".env.local",
+            "config",
+            ".cache",
+        ]
+    }
+    files["big.py"] = "hidden" * 50000
+    files["binary.py"] = "hidden\0"
+    files[".env.py"] = "hidden"
+    files["good.py"] = "def good():\n    return 3"
+    src = populate(tmp_path / "safe", files)
+    (src / "link.py").symlink_to(src / "good.py")
+    (src / "linked").symlink_to(src)
+    idx = build_index(src, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder())
+    assert set(idx.graph.pins) == {"good.py"}
+    assert grep_symbol(src, "hidden") == []
+    assert grep_symbol(src, ".*") == []
+    assert grep_symbol(src, "good") == [("good.py", 1)]
+    assert read_file_range(src, "good.py", 2, 2) == "    return 3"
+    assert read_file_range(src, "good.py", 1, 90) == ""
+    assert read_file_range(src, "linked/good.py", 1, 2) == ""
+    assert read_file_range(src, "link.py", 1, 2) == ""
+    assert read_file_range(src, "../safe/good.py", 1, 2) == ""
+
+
+def claim(path="app.py", start=7, end=9, symbol="launch"):
+    return RawCitation(file_path=path, start_line=start, end_line=end, symbol=symbol)
+
+
+class MockExecutor(QueryExecutor):
+    name = "deepseek_api"
+
+    def __init__(self, citations=None):
+        self.calls = []
+        self.claims = [claim()] if citations is None else citations
+
+    def execute(self, query, evidence, *, hints=""):
+        self.calls.append((query, evidence, hints))
+        return ExecutionResult(
+            answer="launch calls dispatch",
+            citations=self.claims,
+            usage=[
+                Usage(step="mock", prompt_tokens=12, completion_tokens=4, cost_usd=0, latency_ms=1)
+            ],
+        )
+
+
+def validate(trace):
+    SCHEMA.validate(trace.model_dump())
+    assert TraceRecord.model_validate_json(trace.model_dump_json()) == trace
+
+
+def test_fast_and_fixed_hybrid(index, repo, tmp_path):
+    mock = MockExecutor()
+    trace = run_query(index, repo, "Where is launch defined?", executor=mock)
+    validate(trace)
+    assert trace.route_type == "FAST_SINGLE_HOP" and not trace.escalated
+    assert trace.citations[0].excerpt.startswith("def launch")
+    assert len(mock.calls[0][1]) <= 3
+    assert not any(u.step.startswith("L3") for u in trace.usage)
+    trace_file = tmp_path / "traces.jsonl"
+    append_trace(trace_file, trace)
+    append_trace(trace_file, trace)
+    assert len(trace_file.read_text().splitlines()) == 2
+    with pytest.raises(ValueError):
+        append_trace(trace_file, trace.model_copy(update={"split": "holdout"}))
+    b1 = run_query(index, repo, "Trace launch", baseline="B1", executor=mock)
+    assert b1.route_type == "FAST_SINGLE_HOP" and not b1.graph.nodes and not b1.escalated
+    assert all(not h.exact for h in index.search("launch", exact=False))
+    assert index.search("launch")[0].exact
+    validate(b1)
+
+
+def test_deep_and_policy(index, repo, tmp_path):
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text(
+        json.dumps(
+            dict(
+                version="round-2",
+                min_confidence=0.99,
+                fast_k=1,
+                max_tool_steps=2,
+                sop_hints="cite source first",
+            )
+        )
+    )
+    policy = HarnessPolicy.load(policy_file)
+    generated = MockExecutor()
+    trace = run_query(
+        index, repo, "locate launch", executor=generated, policy=policy, baseline="B3"
+    )
+    validate(trace)
+    assert trace.escalated and trace.route_type == "DEEP_MULTI_HOP" and trace.citations
+    assert generated.calls[0][-1] == "cite source first"
+    assert any(e.kind == "REGISTRY_EVENT_LINK" for e in trace.graph.edges)
+    assert {"launch", "subscribe", "boot", "Getting started"} <= {
+        n.symbol for n in trace.graph.nodes
+    }
+    assert any("L2=" in u.step and "L2=0" not in u.step for u in trace.usage)
+    steps = [u.step.split()[1] for u in trace.usage if u.step.startswith("L3")]
+    assert steps == ["grep_symbol", "read_file_range"]
+    deep = run_query(index, repo, "Trace the call chain from launch", executor=generated)
+    assert deep.route_type == "DEEP_MULTI_HOP" and not deep.escalated
+    assert len([u for u in deep.usage if u.step.startswith("L3")]) <= 3
+    yaml_path = tmp_path / "policy.yaml"
+    yaml_path.write_text("fast_k: 1\nmax_hops: 1\nevent_weight: 0\n")
+    shallow = retrieve(index, repo, "Trace launch", policy=HarnessPolicy.load(yaml_path))
+    assert "subscribe" not in {n.symbol for n in shallow.graph.nodes}
+    for options in (
+        {"max_hops": 3},
+        {"max_tool_steps": 4},
+        {"min_confidence": 1.1},
+        {"unknown": True},
+    ):
+        with pytest.raises(ValidationError):
+            HarnessPolicy(**options)
+
+
+def test_conflict_audit(index, repo):
+    query = "README vs code conflict for launch"
+    assert classify_query(query).route_type == "CONFLICT_AUDIT"
+    audit = run_query(
+        index, repo, query, executor=MockExecutor([claim(), claim("README.md", 1, 2, "launch")])
+    )
+    assert audit.route_type == "CONFLICT_AUDIT" and len(audit.citations) == 2
+    assert not run_query(index, repo, query, executor=MockExecutor()).citations
+    validate(audit)
+
+
+def test_dynamic_adds_an_unlinked_call_site(tmp_path):
+    root = populate(
+        tmp_path / "source",
+        {
+            "entry.py": "def launch(): pass",
+            "unlinked.py": "getattr(module, 'launch')()",
+        },
+    )
+    idx = build_index(root, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder())
+
+    def trace(budget):
+        return retrieve(
+            idx, root, "Trace launch", policy=HarnessPolicy(fast_k=1, max_tool_steps=budget)
+        )
+
+    assert {item.file_path for item in trace(0).evidence} == {"entry.py"}
+    extra = trace(2)
+    assert {item.file_path for item in extra.evidence} == {"entry.py", "unlinked.py"}
+    assert extra.usage[-1].step.startswith("L3 read_file_range unlinked.py")
+    assert extra.usage[-1].step.endswith("added=1")
+
+
+def test_verification(repo, tmp_path):
+    def check(c):
+        return verify_citation(repo, REPO, SHA, c)
+
+    valid = check(claim())
+    assert valid.path_exists and valid.lines_valid and valid.symbol_hit
+    assert valid.excerpt_hash == hashlib.sha256(valid.excerpt.encode()).hexdigest()
+    (tmp_path / "escape.py").write_text("def launch(): pass")
+    (repo / "escape.py").symlink_to(tmp_path / "escape.py")
+    for path in (
+        "fake.py",
+        "../escape.py",
+        "escape.py",
+        str(repo / "app.py"),
+        "a/../app.py",
+        ".env.py",
+    ):
+        result = check(claim(path))
+        assert not result.path_exists and not result.excerpt and not result.symbol_hit
+    assert check(claim(start=0)) is None
+    assert not check(claim(start=10, end=8)).lines_valid
+    assert not check(claim(end=200)).lines_valid
+    assert not check(claim(symbol="launc")).symbol_hit
+    assert not check(claim(symbol="missing")).symbol_hit
+    (repo / "buffer.py").write_text("needle\n" + "#\n" * 11 + "needle")
+    assert check(claim("buffer.py", 6, 6, "needle")).symbol_hit
+    assert check(claim("buffer.py", 8, 8, "needle")).symbol_hit
+    assert not check(claim("buffer.py", 7, 7, "needle")).symbol_hit
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Where is nonexistent feature?",
+        "Find do_not_exist()",
+        "Does launch support imaginary_transport?",
+        "虚构的模块在哪",
+        "teleportation",
+        "Does launch support teleportation?",
+        "launch 支持 teleportation 吗？",
+    ],
+)
+def test_abstain(index, repo, query):
+    mock = MockExecutor()
+    trace = run_query(index, repo, query, executor=mock)
+    assert not mock.calls and trace.answer.startswith("ABSTAIN") and not trace.citations
+    assert trace.route_type == "OUT_OF_SCOPE" or trace.escalated
+    validate(trace)
+
+
+def test_unstructured_references_are_also_checked(index, repo):
+    class InlineExecutor(MockExecutor):
+        def execute(self, *args, **kwargs):
+            result = super().execute(*args, **kwargs)
+            result.answer = self.answer
+            return result
+
+    mock = InlineExecutor()
+    mock.answer = "See app.py#L7-L8."
+    assert run_query(index, repo, "launch", executor=mock).citations
+    mock.answer = "See app.py:7 and madeup.py:400."
+    trace = run_query(index, repo, "launch", executor=mock)
+    assert not trace.citations and "madeup" not in trace.answer
+
+
+def test_invalid_output_and_stale_tree(index, repo):
+    for claims in ([claim(), claim("madeup.py")], [claim(symbol="wrong")], [], [claim(end=900)]):
+        mock = MockExecutor(claims)
+        trace = run_query(index, repo, "launch", executor=mock)
+        assert len(mock.calls) == 1 and not trace.citations and trace.answer.startswith("ABSTAIN")
+        assert any(u.step == "mock" for u in trace.usage)
+        validate(trace)
+    (repo / "app.py").write_text(FILES["app.py"] + "# changed")
+    assert not run_query(index, repo, "launch", executor=MockExecutor()).citations
+
+
+def test_empty_index(tmp_path):
+    root = populate(tmp_path / "repo", {})
+    idx = build_index(root, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder())
+    assert not idx.search("run")
+    assert run_query(idx, root, "run").answer.startswith("ABSTAIN")
+
+
+def test_git_pin_excludes_untracked_and_dirty_sources(tmp_path):
+    repo = populate(tmp_path / "git", {"tracked.py": "def run(): pass"})
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
+
+    git("init", "-q")
+    git("add", "tracked.py")
+    git(
+        "-c",
+        "user.name=kaiykk",
+        "-c",
+        "user.email=109161553+kaiykk@users.noreply.github.com",
+        "commit",
+        "--no-gpg-sign",
+        "-qm",
+        "Synthetic parser fixture",
+    )
+    sha = git("rev-parse", "HEAD")
+    folder = tmp_path / "indices"
+    with pytest.raises(ValueError, match="HEAD"):
+        build_index(repo, REPO, SHA, folder, embedder=HashEmbedder())
+    populate(repo, {"untracked.py": "def absent(): pass", "tracked.py": "def changed(): pass"})
+    with pytest.raises(ValueError, match="blob"):
+        build_index(repo, REPO, sha, folder, embedder=HashEmbedder())
+    populate(repo, {"tracked.py": "def run(): pass"})
+    idx = build_index(repo, REPO, sha, folder, embedder=HashEmbedder())
+    assert set(idx.graph.pins) == {"tracked.py"}
+    assert not run_query(idx, repo, "find absent()", executor=MockExecutor()).citations
+
+
+def test_lazy_local_model(monkeypatch, tmp_path):
+    from scripts import stage0_embedding
+
+    loaded = []
+
+    def load(name, path):
+        loaded.append((name, path))
+        return lambda texts: [[1.0, 2.0] for _ in texts]
+
+    monkeypatch.setattr(stage0_embedding, "load", load)
+    encoder = BgeM3Embedder(tmp_path)
+    assert not loaded
+    with pytest.raises(RuntimeError, match="BGE_M3_DIR"):
+        encoder.embed(["query"])
+    (tmp_path / "model.onnx").touch()
+    assert encoder.embed(["query"]) == encoder.embed(["another"])
+    assert loaded == [("BAAI/bge-m3", tmp_path)]
+
+
+def test_provider_contract_and_billing():
+    responses = [json.dumps(dict(answer="ok", citations=[claim().model_dump()])), "bad output"]
+
+    def create(**params):
+        assert params["model"] == "offline" and params["temperature"] == 0 and params["top_p"] == 1
+        assert params["response_format"] == {"type": "json_object"}
+        return SimpleNamespace(
+            usage=SimpleNamespace(
+                prompt_tokens=100, prompt_cache_hit_tokens=20, completion_tokens=5
+            ),
+            choices=[SimpleNamespace(message=SimpleNamespace(content=responses.pop(0)))],
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    executor = DeepSeekApiExecutor(
+        client=client,
+        model="offline",
+        pricing=Pricing(
+            input_per_million="2.0", output_per_million="4.0", cached_input_per_million="0.5"
+        ),
+    )
+    result = executor.execute("query", [])
+    assert result.citations == [claim()] and result.answer == "ok"
+    bill = result.usage[0]
+    assert (bill.prompt_tokens, bill.completion_tokens, bill.cost_usd) == (100, 5, 0.00019)
+    bad = executor.execute("query", [])
+    assert not bad.citations and bad.usage[0].cost_usd == bill.cost_usd
+    for name in ("codex_cli", "dsh"):
+        with pytest.raises(NotImplementedError, match="Planned for Stage 4 v2 iteration"):
+            EXECUTORS[name]().execute("query", [])
+
+
+def test_query_api(monkeypatch, tmp_path):
+    from adapters.deeptutor import query_api
+    from code_harness import router
+
+    monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.syspath_prepend(str(ROOT / "upstream/deeptutor"))
+    from deeptutor.api.routers import auth
+
+    from adapters.deeptutor.app import app
+
+    manifest = tmp_path / "repos.yaml"
+    entries = [
+        dict(repo_id=REPO, commit_sha=SHA, split="dev"),
+        dict(repo_id="team/private", commit_sha=SHA, split="holdout"),
+    ]
+    manifest.write_text(json.dumps(dict(repos=entries)))
+    monkeypatch.setattr(query_api, "MANIFEST", manifest)
+    monkeypatch.setattr(query_api, "INDEX_DIR", tmp_path / "indices")
+    monkeypatch.setattr(query_api, "REPOS", tmp_path / "sources")
+    for entry in entries:
+        name = entry["repo_id"]
+        root = populate(query_api.REPOS / namespace(name, SHA), FILES)
+        build_index(root, name, SHA, query_api.INDEX_DIR, embedder=HashEmbedder())
+    monkeypatch.setattr(
+        query_api, "_index", lambda *args: load_index(*args, embedder=HashEmbedder())
+    )
+    monkeypatch.setattr(router, "DeepSeekApiExecutor", MockExecutor)
+    client = TestClient(app)
+    url = "/api/code-harness"
+    data = dict(repo_id=REPO, commit_sha=SHA, query="where is launch")
+    monkeypatch.setattr(auth, "AUTH_ENABLED", True)
+    assert client.get(url + "/indices").status_code == 401
+    assert client.post(url + "/query", json=data).status_code == 401
+    monkeypatch.setattr(auth, "AUTH_ENABLED", False)
+    assert client.get(url + "/indices").json() == [dict(repo_id=REPO, commit_sha=SHA)]
+    assert client.post(url + "/query", json=dict(data, repo_root="..")).status_code == 422
+    assert client.post(url + "/query", json=dict(data, repo_id="team/private")).status_code == 404
+    response = client.post(url + "/query", json=data)
+    assert response.status_code == 200
+    assert response.headers["X-CodeTutor-Evaluation"] == "PENDING_RUN"
+    assert response.json()["citations"]
+    SCHEMA.validate(response.json())
