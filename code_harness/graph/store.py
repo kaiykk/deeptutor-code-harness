@@ -1,0 +1,250 @@
+"""Immutable per-revision graph, sparse postings and normalized dense vectors."""
+
+import hashlib
+import json
+import math
+import re
+import subprocess
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+from urllib.parse import quote
+
+from pydantic import BaseModel
+
+from code_harness.contracts import GraphNode
+from code_harness.embeddings import BgeM3Embedder, Embedder
+
+from .builder import Graph, build_graph
+from .files import read_source
+
+
+def namespace(repo_id: str, commit_sha: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+        raise ValueError("Expected a pinned commit SHA")
+    if (
+        repo_id.startswith("FIXTURE_")
+        or not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*", repo_id)
+        or any(p in {".", ".."} for p in repo_id.split("/"))
+    ):
+        raise ValueError("Invalid repository ID")
+    # Include a digest even on case-insensitive filesystems.
+    suffix = hashlib.sha256(repo_id.encode()).hexdigest()[:16]
+    return f"{quote(repo_id, safe='')[:120]}-{suffix}__{commit_sha}"
+
+
+def terms(text: str) -> list[str]:
+    words = re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+", text)
+    result = []
+    for word in words:
+        result.append(word.lower())
+        if word[0] >= "\u4e00":
+            result.extend(word[i : i + 2] for i in range(len(word) - 1))
+        else:
+            parts = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", word).lower().split("_")
+            if len(parts) > 1:
+                result.extend(p for p in parts if p)
+    return result
+
+
+class Chunk(BaseModel):
+    node_id: str
+    start_line: int
+    end_line: int
+
+
+class SparseIndex(BaseModel):
+    chunks: list[Chunk] = []
+    lengths: list[int] = []
+    postings: dict[str, list[tuple[int, int]]] = {}
+
+    def add(self, chunk, text):
+        counts = Counter(terms(text))
+        for word, count in counts.items():
+            self.postings.setdefault(word, []).append((len(self.chunks), count))
+        self.lengths.append(sum(counts.values()))
+        self.chunks.append(chunk)
+
+    def bm25(self, query):
+        total = len(self.lengths)
+        avg = sum(self.lengths) / total or 1
+        scores = [0.0] * total
+        for word in set(terms(query)):
+            hits = self.postings.get(word, ())
+            idf = math.log(1 + (total - len(hits) + 0.5) / (len(hits) + 0.5))
+            for i, frequency in hits:
+                norm = 1.2 * (0.25 + 0.75 * self.lengths[i] / avg)
+                scores[i] += idf * frequency * 2.2 / (frequency + norm)
+        return scores
+
+
+class Hit(BaseModel):
+    node: GraphNode
+    score: float
+    bm25: float
+    cosine: float
+    exact: bool
+
+
+def _encode(embedder, texts):
+    import numpy as np
+
+    matrix = np.asarray(embedder.embed(texts), dtype=np.float32)
+    if matrix.ndim != 2 or len(matrix) != len(texts) or not np.isfinite(matrix).all():
+        raise ValueError("Invalid embeddings")
+    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+    if not np.all(norms > 0):
+        raise ValueError("Empty embeddings")
+    return matrix / norms
+
+
+class GraphIndex:
+    def __init__(self, folder, metadata, graph, sparse, vectors, embedder):
+        self.folder = folder
+        self.repo_id = metadata["repo_id"]
+        self.commit_sha = metadata["commit_sha"]
+        self.graph = graph
+        self.sparse = sparse
+        self.vectors = vectors
+        self.embedder = embedder
+        self.adjacent = defaultdict(list)
+        for edge in graph.edges:
+            self.adjacent[edge.source_id].append((edge.target_id, edge))
+            self.adjacent[edge.target_id].append((edge.source_id, edge))
+
+    def search(self, query: str, k: int = 5, *, exact: bool = True) -> list[Hit]:
+        """Set exact=False for B1 (BM25 + cosine only)."""
+        if not self.sparse.chunks or k <= 0:
+            return []
+        dense = self.vectors @ _encode(self.embedder, [query])[0]
+        sparse = self.sparse.bm25(query)
+        maximum = max(sparse) or 1
+        names = {s.lower() for s in re.findall(r"[a-zA-Z_$][\w$]*", query, flags=re.ASCII)}
+        ranked = []
+        for i, chunk in enumerate(self.sparse.chunks):
+            node = self.graph.nodes[chunk.node_id]
+            match = exact and node.symbol.lower() in names and node.start_line == chunk.start_line
+            score = 0.55 * sparse[i] / maximum + 0.45 * float(dense[i]) + int(match)
+            ranked.append((score, i, match))
+        hits = []
+        for score, i, match in sorted(ranked, key=lambda t: -t[0])[:k]:
+            chunk = self.sparse.chunks[i]
+            node = self.graph.nodes[chunk.node_id].model_copy(update=chunk.model_dump())
+            hits.append(
+                Hit(node=node, score=score, bm25=sparse[i], cosine=float(dense[i]), exact=match)
+            )
+        return hits
+
+
+def _chunks(root, graph):
+    grouped = defaultdict(list)
+    for node in graph.nodes.values():
+        grouped[node.file_path].append(node)
+    for path, nodes in grouped.items():
+        text = read_source(root, path, graph.pins)
+        if text is None:
+            raise ValueError("Source changed during indexing")
+        lines = text.splitlines()
+        # Index each definition plus uncovered module text. A degraded file also
+        # receives contiguous line chunks even if partial symbols were recovered.
+        covered = set()
+        container = nodes[0]
+        for node in nodes:
+            kind = graph.kinds[node.node_id]
+            if kind in {"File", "Module"}:
+                container = node
+                continue
+            end = min(node.end_line, node.start_line + 39)
+            yield node, node.start_line, end, lines
+            covered.update(range(node.start_line, end + 1))
+        for start in range(1, len(lines) + 1, 40):
+            end = min(start + 39, len(lines))
+            if graph.parse_degraded[path] or any(
+                i not in covered and lines[i - 1].strip() for i in range(start, end + 1)
+            ):
+                yield container, start, end, lines
+
+
+def load_index(
+    index_dir: Path, repo_id: str, commit_sha: str, *, embedder: Embedder | None = None
+) -> GraphIndex:
+    import numpy as np
+
+    folder = Path(index_dir) / namespace(repo_id, commit_sha)
+    if folder.is_symlink() or any(
+        (folder / f).is_symlink() for f in ("meta.json", "graph.json", "bm25.json", "vectors.npy")
+    ):
+        raise ValueError("Unsafe index path")
+    meta = json.loads((folder / "meta.json").read_text())
+    embedder = embedder or BgeM3Embedder()
+    if meta != dict(repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, version=1):
+        raise ValueError("Index identity or embedding model mismatch")
+    graph = Graph.model_validate_json((folder / "graph.json").read_bytes())
+    sparse = SparseIndex.model_validate_json((folder / "bm25.json").read_bytes())
+    vectors = np.load(folder / "vectors.npy", mmap_mode="r", allow_pickle=False)
+    if len(vectors) != len(sparse.chunks):
+        raise ValueError("Incomplete index")
+    return GraphIndex(folder, meta, graph, sparse, vectors, embedder)
+
+
+def build_index(
+    repo_root: Path,
+    repo_id: str,
+    commit_sha: str,
+    index_dir: Path,
+    *,
+    embedder: Embedder | None = None,
+) -> GraphIndex:
+    """Accept a Git checkout or a caller-pinned exported source tree."""
+    import numpy as np
+
+    root = Path(repo_root)
+    folder = Path(index_dir) / namespace(repo_id, commit_sha)
+    embedder = embedder or BgeM3Embedder()
+    if folder.exists():
+        return load_index(index_dir, repo_id, commit_sha, embedder=embedder)
+    if not root.is_dir() or root.is_symlink() or folder.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Use a source directory separate from the index store")
+    blobs = None
+    if (root / ".git").is_file() or (root / ".git/HEAD").is_file():
+        head = subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+        if head != commit_sha:
+            raise ValueError("Checkout HEAD differs from requested revision")
+        tree = subprocess.check_output(["git", "-C", root, "ls-tree", "-rz", commit_sha])
+        blobs = {}
+        for entry in tree.split(b"\0"):
+            if entry:
+                info, path = entry.split(b"\t", 1)
+                mode, _, digest = info.split()
+                if mode in (b"100644", b"100755"):
+                    blobs[path.decode("utf-8", "surrogateescape")] = digest.decode()
+    graph = build_graph(root, blobs)
+    sparse = SparseIndex()
+    batches = []
+    pending = []
+    for node, start, end, lines in _chunks(root, graph):
+        text = (node.file_path + " " + node.symbol + "\n" + "\n".join(lines[start - 1 : end]))[
+            :1600
+        ]
+        sparse.add(Chunk(node_id=node.node_id, start_line=start, end_line=end), text)
+        pending.append(text)
+        if len(pending) == 8:
+            batches.append(_encode(embedder, pending))
+            pending = []
+    if pending:
+        batches.append(_encode(embedder, pending))
+    vectors = np.concatenate(batches) if batches else np.empty((0, 0), dtype=np.float32)
+    meta = dict(repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, version=1)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent) as stage:
+        tmp = Path(stage)
+        (tmp / "meta.json").write_text(json.dumps(meta))
+        (tmp / "graph.json").write_text(graph.model_dump_json())
+        (tmp / "bm25.json").write_text(sparse.model_dump_json())
+        np.save(tmp / "vectors.npy", vectors, allow_pickle=False)
+        try:
+            tmp.rename(folder)
+        except OSError:
+            if not folder.is_dir():
+                raise
+    return load_index(index_dir, repo_id, commit_sha, embedder=embedder)
