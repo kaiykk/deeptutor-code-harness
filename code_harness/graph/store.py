@@ -113,7 +113,7 @@ class GraphIndex:
             self.adjacent[edge.target_id].append((edge.source_id, edge))
 
     def search(self, query: str, k: int = 5, *, exact: bool = True) -> list[Hit]:
-        """Set exact=False for B1 (BM25 + cosine only)."""
+        """Use exact=False only for a separate BM25 + cosine diagnostic."""
         if not self.sparse.chunks or k <= 0:
             return []
         dense = self.vectors @ _encode(self.embedder, [query])[0]
@@ -194,6 +194,7 @@ def build_index(
     index_dir: Path,
     *,
     embedder: Embedder | None = None,
+    length_key=None,
 ) -> GraphIndex:
     """Accept a Git checkout or a caller-pinned exported source tree."""
     import numpy as np
@@ -228,12 +229,19 @@ def build_index(
         ]
         sparse.add(Chunk(node_id=node.node_id, start_line=start, end_line=end), text)
         pending.append(text)
-        if len(pending) == 8:
+        if length_key is None and len(pending) == 8:
             batches.append(_encode(embedder, pending))
             pending = []
-    if pending:
+    if length_key is not None and pending:
+        # Long repositories can save substantial ONNX padding. Restore posting order.
+        order = sorted(range(len(pending)), key=lambda i: length_key(pending[i]))
+        for offset in range(0, len(order), 8):
+            batches.append(_encode(embedder, [pending[i] for i in order[offset:offset + 8]]))
+    elif pending:
         batches.append(_encode(embedder, pending))
     vectors = np.concatenate(batches) if batches else np.empty((0, 0), dtype=np.float32)
+    if length_key is not None and pending:
+        vectors = vectors[np.argsort(order)]
     meta = dict(repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, version=1)
     folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder.parent) as stage:

@@ -26,3 +26,19 @@ python -m eval_suite.tests.native_probe .cache/s0/m3
 - 盲跑只通过受限 JSON 管道回传汇总。提案只接收身份已核对的 Dev 证据。三个候选轮次各自保留前后策略、候选均值与判决，失败分布来自提案前的 Dev 运行。最终 B3 用已通过门控的策略独立复测。若无可归因的失败或凑不齐三个不同的真实失败案例，停止并提请契约复审，不填占位案例。
 
 每档跑三遍。标准差取三次整轮均分的样本标准差，逐题重复均分与基线配对，绝对差不超过 1e-12 计平。单题费用及耗时汇总执行器各步，P95 使用最近秩。C4 违规按每次执行计，门控使用同分母的盲跑成本与时延。Dev 的 passed 仅用于展示，要求主分至少 0.7、拒答符合预期、无无效引用和确定性失败标签。晋升只使用 ADR-002 的七项硬条件。报告写入前整组通过 Pydantic 与 JSON Schema，`traces.jsonl` 含 Dev 的候选与最终运行，`summary.json` 只统计最终对照档位。
+
+## Stage 3A 受限入口
+
+从仓库根目录使用 Stage 0 Python 3.12 组合环境，另装 Tree-sitter 的 Python、TypeScript、JavaScript、Go、Rust 语法包。通过 `BGE_M3_DIR` 指向 Stage 0 固定版本的本地官方 ONNX 目录。预处理仅在本机执行，付费客户端只在单独的运行子进程内注入。以下命令依次用于首次执行，已完成的微额熔断不重跑。
+
+```sh
+(set +x; set -a; source .env; set +a; python -m eval_suite.wiring --micro)
+python -m eval_suite.wiring --prepare-canary
+(set +x; set -a; source .env; set +a; python -m eval_suite.wiring --canary)
+python -m eval_suite.canary_summary
+```
+
+- `--prepare-canary` 可选 `--coreml`。ONNX Runtime 按静态形状调用同款权重，启动时检查与 CPU 的余弦相似度，大于静态宽度的输入交给原 CPU 编码器。保留 `.cache/stage3a_canary/` 内的计费账本、索引及传输端口记录。只在入库时复用相同输入向量，查询不读入库缓存。
+- 模型固定为 `deepseek-flash`，关闭 thinking，统一发送 temperature 0、top_p 1 和 seed 42。每格只允许一次生成，B0 禁止额外工具轮次和回答后的会话命名，B2 在证据不足时仍计入草稿成本并按原门控拒答。对 C1–C3，每格只允许一次结构化裁判请求，RAGAS Faithfulness 与 DeepEval TaskCompletionMetric 共用其结构化判词。与默认多次独立调用的 `build_judge` 协议不同，不能直接混合两种协议的结果。
+- `--canary` 只运行四个指定 Dev ID 和 B0–B2，写入私有缓存。计费预留按完整窗口峰值上限计算。若发生中断，已落账且已保存结果的格子可复用。遇到未结算预留或只有账单没有输出时，先核账，禁止重置账本或重复扣费。模型或价格变动后应重新核对官方费率。
+- Stage 3B 仅在新授权后使用 `--stage3b-approved --max-cost-usd <remaining>`。拒绝超出 5 美元减去 3A 支出的预算。沿用 `runner.run_suite` 的三次重复与三轮候选门控，盲测进程只回传聚合值，共用全局预算账本，按切分隔离缓存。该模式才会写入正式报表。

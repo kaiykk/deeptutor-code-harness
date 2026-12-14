@@ -26,33 +26,22 @@ __all__ = [
 ]
 
 
-def run_query(
-    index: GraphIndex,
-    repo_root: Path,
-    query: str,
-    *,
-    executor: QueryExecutor | None = None,
-    policy: HarnessPolicy | None = None,
-    baseline: str = "B2",
-    split: str = "dev",
-    category: str | None = None,
-    run_id: str = "interactive",
-    sample_id: str | None = None,
-) -> TraceRecord:
-    """Return an unjudged trace. Stage 2C must set passed/sample_score before reporting."""
-    policy = policy or HarnessPolicy()
-    executor = executor or DeepSeekApiExecutor()
-    found = retrieve(index, repo_root, query, policy=policy, baseline=baseline)
-    usage = found.usage
+def sufficient(found, policy):
+    return bool(found.evidence and found.confidence > 0 and found.confidence >= policy.evidence_threshold)
+
+
+def gate_generation(index, repo_root, found, policy, generated):
+    """Validate a draft against the exact retrieved scope, including the abstention gate."""
+    usage = []
     ranges = ", ".join(dict.fromkeys(e.file_path for e in found.evidence))
     abstain = "ABSTAIN — insufficient verified evidence. Searched: " + (
         ranges or "no matching files"
     )
     answer = abstain
     citations = []
-    if found.evidence and found.confidence > 0 and found.confidence >= policy.evidence_threshold:
-        generated = executor.execute(query, found.evidence, hints=policy.sop_hints)
+    if generated is not None:
         usage.extend(generated.usage)
+    if generated is not None and sufficient(found, policy):
         start = perf_counter()
         for claim in generated.citations:
             checked = verify_citation(
@@ -85,6 +74,32 @@ def run_query(
         usage.append(measured(f"verify invalid={invalid}", start))
     else:
         usage.append(measured("abstain:insufficient_evidence", perf_counter()))
+    return answer, citations, usage
+
+
+def run_query(
+    index: GraphIndex,
+    repo_root: Path,
+    query: str,
+    *,
+    executor: QueryExecutor | None = None,
+    policy: HarnessPolicy | None = None,
+    baseline: str = "B2",
+    split: str = "dev",
+    category: str | None = None,
+    run_id: str = "interactive",
+    sample_id: str | None = None,
+) -> TraceRecord:
+    """Return an unjudged trace. Stage 2C must set passed/sample_score before reporting."""
+    policy = policy or HarnessPolicy()
+    executor = executor or DeepSeekApiExecutor()
+    found = retrieve(index, repo_root, query, policy=policy, baseline=baseline)
+    usage = found.usage
+    generated = None
+    if sufficient(found, policy):
+        generated = executor.execute(query, found.evidence, hints=policy.sop_hints)
+    answer, citations, generation_usage = gate_generation(index, repo_root, found, policy, generated)
+    usage.extend(generation_usage)
     categories = {
         "FAST_SINGLE_HOP": "C1",
         "DEEP_MULTI_HOP": "C2",

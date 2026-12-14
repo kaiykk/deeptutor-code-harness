@@ -56,6 +56,8 @@ def run(data):
     def observe_results(self, query, nodes):
         result = to_result(self, query, nodes)
         hits.append([(relative(n.node.metadata or {}), n.node.text) for n in nodes])
+        if any(path and text for path, text in hits[-1]):
+            (Path(os.environ["DEEPTUTOR_HOME"]) / "retrieved").touch()
         return result
 
     with embedding_config_scope(embedding):
@@ -93,8 +95,18 @@ def run(data):
             "--format",
             "json",
         ]
+        from deeptutor.services.session.turns.title_service import SessionTitleService
+
+        async def skip_session_title(*args, **kwargs):
+            # Post-DONE UI metadata would spend a second request for each isolated CLI session.
+            return None
+
         output = io.StringIO()
-        with redirect_stdout(output), patch.object(LlamaIndexPipeline, "_nodes_to_result", observe_results):
+        with (
+            redirect_stdout(output),
+            patch.object(LlamaIndexPipeline, "_nodes_to_result", observe_results),
+            patch.object(SessionTitleService, "_maybe_generate_session_title", skip_session_title),
+        ):
             try:
                 runpy.run_module("deeptutor_cli", run_name="__main__")
             except SystemExit as exc:

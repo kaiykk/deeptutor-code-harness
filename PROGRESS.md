@@ -17,6 +17,10 @@
 
 ## 进度日志
 
+### 2026-12-14 · codex · Stage 3A · IN_PROGRESS
+- `kaiykk/s3a-canary-pilot-codex` 单写者认领。Gate 2 仅授权 4 道 Dev、B0–B2 各一轮和 0.50 USD 子预算。Stage 3B 待复审。
+- `LOCALLY_VERIFIED` 已核对清单、Dev 锁定版本与浅克隆。0.0001 USD 熔断重新开库证实 BUDGET_EXCEEDED，0 派发、0 支出。已通过 16 项新增测试和 152 项既有测试。4 项依赖真实 Holdout 的测试留待解锁。下一步完成两套全量索引并按限额实跑。私有产物仅留在 `.cache/stage3a_canary/`。
+
 ### 2026-12-14 · agy & codex · Stage 1.5 首推与 Stage 2A / 2B / 2C 全量集成复验通过并自动推送 GitHub
 - **已完成事项**：
   1. **Stage 1.5**（`e41ff2a`）：完成 `scripts/check_publish_hygiene.py`、`scripts/publish_verified_main.py`、`README.md` 及 31/31 隐私质检单测，创建私有仓库 `kaiykk/deeptutor-code-harness` 并完成首次推送。

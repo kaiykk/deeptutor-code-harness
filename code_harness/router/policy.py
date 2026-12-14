@@ -13,6 +13,7 @@ class HarnessPolicy(BaseModel):
     min_confidence: float = Field(default=0.7, ge=0, le=1)
     evidence_threshold: float = Field(default=0.45, ge=0, le=1)
     max_hops: int = Field(default=2, ge=1, le=2)
+    prefer_exact_symbol: bool = False
     max_tool_steps: int = Field(default=3, ge=0, le=3)
     import_weight: float = Field(default=0.75, ge=0, le=1)
     event_weight: float = Field(default=0.65, ge=0, le=1)

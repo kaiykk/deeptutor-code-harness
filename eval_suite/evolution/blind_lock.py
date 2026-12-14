@@ -93,6 +93,8 @@ def _check(operation, payload):
 
 
 def _isolated(operation, *args, timeout):
+    # A first blind invocation may include a cold local index of the entire repository.
+    timeout += getattr(args[0], "indexing_timeout", 0) if args else 0
     ctx = multiprocessing.get_context("spawn")
     reader, writer = ctx.Pipe(duplex=False)
     process = ctx.Process(target=_child, args=(writer, operation, args))

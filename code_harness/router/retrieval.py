@@ -209,11 +209,18 @@ def retrieve(
         return result
 
     start = perf_counter()
-    hits = index.search(query, policy.fast_k, exact=not hybrid_only)
+    hits = index.search(query, policy.fast_k, exact=True)
     for hit in hits:
         if item := _excerpt(root, hit.node, index.graph.pins):
             result.evidence.append(item)
     exact = any(h.exact for h in hits)
+    if policy.prefer_exact_symbol and not hybrid_only and sum(h.exact for h in hits) == 1:
+        # A promoted policy may stop after a unique direct match. Never skip the evidence gate.
+        if result.route_type == "FAST_SINGLE_HOP" and _strength(query, result.evidence, exact) >= policy.evidence_threshold:
+            result.graph.nodes = [index.graph.nodes[i] for i in dict.fromkeys(h.node.node_id for h in hits)]
+            result.confidence = _strength(query, result.evidence, exact)
+            result.usage.append(measured("hybrid unique exact", start))
+            return result
     result.confidence = _strength(query, result.evidence, exact)
     result.usage.append(
         measured(f"hybrid hits={len(hits)} confidence={result.confidence:.3f}", start)
