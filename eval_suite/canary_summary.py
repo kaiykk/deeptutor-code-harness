@@ -148,6 +148,8 @@ def summarize(folder):
             row["answer_calls"] = len(receipt) - int("judge" in roles)
             times = {r: read(f"{key}-{r}-timing.json") for r in roles}
             raw = read(key + "-answer.json")
+            if times["answer"].get("recovery"):
+                row["recovery"] = times["answer"]["recovery"]
             row["tool_calls"] = len(raw["tools"])
             row["additional_inline_citations"] = row["citations"] - len(raw["claims"])
             for r, bill in receipt.items():
@@ -181,6 +183,7 @@ def summarize(folder):
             rows.append(row)
         cells = [r for r in rows if r["baseline"] == baseline]
         by_baseline[baseline].update(
+            incomplete=sum(bool(r.get("incomplete")) for r in cells),
             mean_score=mean(r["sample_score"] for r in cells),
             mean_latency_ms=mean(r["latency_ms"] for r in cells),
             abstained=sum(r["abstained"] for r in cells),

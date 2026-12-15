@@ -32,8 +32,9 @@ def parse_events(output):
         metadata = event.get("metadata") or {}
         if event.get("type") == "error":
             raise RuntimeError("native chat reported an error")
-        if event.get("type") == "tool_call" and metadata.get("tool"):
-            tools.append(metadata["tool"])
+        tool = metadata.get("tool") or metadata.get("tool_name")
+        if event.get("type") == "tool_call" and tool:
+            tools.append(tool)
         if event.get("type") == "result":
             answer = metadata.get("response")
     if not answer or not answer.strip():
@@ -112,6 +113,15 @@ def stage_snapshot(root, files, raw):
     if not admitted:
         raise ValueError("empty snapshot")
     return admitted
+
+
+class IncompleteNativeTurn(RuntimeError):
+    """A blocked operation is a failure. Preserve paid output for Dev diagnostics."""
+
+    def __init__(self, answer, blocked):
+        super().__init__("native tool request blocked, incomplete turn")
+        self.answer = answer
+        self.blocked = blocked
 
 
 class NativeB0:
@@ -202,8 +212,6 @@ class NativeB0:
         result = self._invoke("chat", prompt=request.prompt, max_rounds=self.max_rounds)
         elapsed = (monotonic() - start) * 1000
         self.audit["blocked_tool_calls"] += result.get("blocked_tool_calls", 0)
-        if self.max_rounds > 1 and result.get("blocked_tool_calls"):
-            raise RuntimeError("native tool request blocked, incomplete turn")
         text, tools = parse_events(result["events"])
         if not self.meter or any(
             type(u.prompt_tokens) is not int or type(u.completion_tokens) is not int
@@ -233,7 +241,7 @@ class NativeB0:
                     remaining -= len(content) + 2
                 retrieved.append((path, content))
         claims, malformed = parse_claims(text)
-        return Answer(
+        answer = Answer(
             text=text,
             abstained=text.strip().startswith("ABSTAIN"),
             route_type="FAST_SINGLE_HOP",
@@ -244,6 +252,9 @@ class NativeB0:
             contexts=tuple(t for _, t in retrieved),
             retrieved=tuple(retrieved),
         )
+        if self.max_rounds > 1 and result.get("blocked_tool_calls"):
+            raise IncompleteNativeTurn(answer, result["blocked_tool_calls"])
+        return answer
 
 
 @contextmanager

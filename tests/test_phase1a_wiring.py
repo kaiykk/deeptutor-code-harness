@@ -471,3 +471,38 @@ def test_cache_rejects_wrong_model_shape_and_bypasses_queries(tmp_path, monkeypa
             encoder.embed(["x"])
         encoder.indexing = False
         assert encoder.embed(["x"]).shape == (1, 384) and calls == [["x"], ["x"]]
+
+
+def test_blocked_turn_remains_fatal_except_for_canary_diagnostics(tmp_path, monkeypatch):
+    import json
+    from eval_suite.b0_deeptutor import IncompleteNativeTurn, NativeB0
+
+    path = tmp_path / "ledger.sqlite"
+    billing.start_ledger(path, billing.CANARY_CAP)
+    sampling = Sampling(model=MODEL)
+    kb = NativeB0(tmp_path, "", sampling, lambda u: 0.0, 10, "", max_rounds=3)
+    calls = []
+    with closing(Ledger(path)) as ledger:
+        meter = billing.Meter(
+            ledger, wiring.PINS["dev"]["repo_id"], fake_provider(calls), canary=True
+        )
+
+        def blocked(*args, **kwargs):
+            response = meter.create(**sampling.options())
+            kb.meter.append(response.usage)
+            kb.costs.append(meter.cost(response.usage))
+            return dict(
+                events=json.dumps(dict(type="result", metadata=dict(response="Still searching"))),
+                hits=[],
+                blocked_tool_calls=2,
+            )
+
+        monkeypatch.setattr(kb, "_invoke", blocked)
+        with pytest.raises(IncompleteNativeTurn):
+            wiring.invoke(meter, "answer", kb, NS(sampling=sampling, prompt="test"))
+        result = wiring.invoke(
+            meter, "answer", kb, NS(sampling=sampling, prompt="test"), key="B0", folder=tmp_path
+        )
+        assert result.text == "Still searching" and not result.abstained
+        assert json.loads((tmp_path / "B0-answer-timing.json").read_text())["blocked"] == 2
+        assert len(calls) == 2

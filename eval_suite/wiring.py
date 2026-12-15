@@ -20,7 +20,7 @@ from code_harness.executor import DeepSeekApiExecutor
 from code_harness.router import HarnessPolicy as RoutingPolicy, gate_generation, retrieve
 from code_harness.verifier import verify_citation
 from . import runner
-from .b0_deeptutor import NativeB0, parse_claims
+from .b0_deeptutor import IncompleteNativeTurn, NativeB0, parse_claims
 from .billing import CANARY_CAP, CANARY_RESERVE, Meter, client, micro_breaker, start_ledger
 from .datasets.validate_dataset import PINS, ROOT, Evidence, load_dev
 from .evolution.blind_lock import require_blind
@@ -177,8 +177,15 @@ def invoke(meter, role, fn, *args, key=None, folder=None):
     rounds = fn.max_rounds if isinstance(fn, NativeB0) else 1
     meter.arm(operation, role, native_rounds=rounds)
     t = perf_counter()
+    blocked = 0
     try:
         value = fn(*args)
+    except IncompleteNativeTurn as failure:
+        if not key or not isinstance(fn, NativeB0) or not meter.canary:
+            raise
+        # Keep the visible plan for diagnostic scoring only. Never retry or
+        # promote a blocked turn, and never continue a formal run on failure.
+        value, blocked = failure.answer, failure.blocked
     except Exception:
         # A parser failure can follow a successful paid call. Preserve only Dev
         # output text for offline reconciliation. It is never a replayable result.
@@ -203,7 +210,7 @@ def invoke(meter, role, fn, *args, key=None, folder=None):
     if not meter.record or meter.record["role"] != role:
         raise RuntimeError("missing settlement")
     if key:
-        save(folder / f"{operation}-timing.json", {"wall_ms": elapsed})
+        save(folder / f"{operation}-timing.json", {"wall_ms": elapsed, "blocked": blocked})
         save(path, adapter.dump_python(value, mode="json"))
     return value
 
@@ -318,11 +325,16 @@ def _run_canary():
                     rt, [q], baseline, HarnessPolicy(), "stage3a", "canary", repeats=1
                 )
                 ev = result.dev[0]
+                timing = json.loads((CANARY / f"{key}-answer-timing.json").read_text())
+                if timing.get("blocked"):
+                    ev.trace.passed = False
                 save(CANARY / f"{key}-trace.json", ev.trace.model_dump())
                 save(
                     CANARY / f"{key}-metrics.json",
                     dict(
                         sample_id=q.id,
+                        blocked_tool_calls=timing.get("blocked", 0),
+                        incomplete=bool(timing.get("blocked")),
                         category=q.kind,
                         baseline=baseline,
                         route_type=ev.trace.route_type,
