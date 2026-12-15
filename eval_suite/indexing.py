@@ -27,7 +27,9 @@ def prepare_tree(split, folder):
     repo = RepoSpec(**PINS[split])
     root = CLONES / repo.repo_id.split("/")[-1]
     shallow_clone(repo, root, 300)
-    scan = scan_repo(root)
+    # Both pinned Phase 1A trees fit 192 MiB (largest raw tree 195,565,883 bytes).
+    # Keep the batch default and all per-file, privacy and SHA checks unchanged.
+    scan = scan_repo(root, max_repo_bytes=192 * 1024 * 1024)
     if scan.quarantine_reason:
         raise ValueError("repository not admitted")
     tree = subprocess.check_output(["git", "-C", root, "ls-tree", "-rz", repo.commit_sha])

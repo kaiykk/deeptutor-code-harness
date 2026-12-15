@@ -215,7 +215,7 @@ def runtime(folder, ledger_path, split):
                 nested = ledger.get(other)["elapsed_ms"] - prior if split == "dev" else 0
                 elapsed = ledger.get(rid)["elapsed_ms"] + (monotonic() - start) * 1000 - nested
                 ledger.update(rid, elapsed_ms=elapsed)
-                if split == "dev" and hasattr(kb, "audit"):
+                if split == "dev" and first and hasattr(kb, "audit"):
                     save(folder / "b0-audit.json", kb.audit)
 
 
@@ -232,7 +232,9 @@ class Factory:
     def checkpoint_gate(self, record, before, after):
         save(
             self.folder / f"gate-{record.round}.json",
-            dict(proposal=record.model_dump(), before=before.model_dump(), after=after.model_dump()),
+            dict(
+                proposal=record.model_dump(), before=before.model_dump(), after=after.model_dump()
+            ),
         )
 
     def finish_batch(self):
@@ -269,6 +271,87 @@ class Factory:
             return ledger.summary()
 
 
+def resume_after_dev(cap):
+    """Only resume before the first blind request, never replay a paid cell."""
+    from math import fsum, isclose
+    from .datasets.validate_dataset import load_dev
+
+    path = FULL / "ledger.sqlite"
+    if not path.is_file():
+        raise ValueError("no prior ledger")
+    with closing(Ledger(path)) as ledger, ledger.transaction() as db:
+        run = db.execute("SELECT * FROM run").fetchone()
+        if (
+            not run
+            or run["resume_count"] != 0
+            or run["cap"] != stage_cap(cap)
+            or run["stop_reason"]
+            or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+            or db.execute(
+                "SELECT count(*) FROM charges WHERE result IS NULL OR actual IS NULL"
+            ).fetchone()[0]
+            or db.execute(
+                "SELECT count(*) FROM charges WHERE repo_id != ?", (PINS["dev"]["repo_id"],)
+            ).fetchone()[0]
+        ):
+            raise ValueError("not a settled pre-blind ledger")
+        for split, pin in PINS.items():
+            row = ledger.get(pin["repo_id"])
+            expected = "TASKS_READY" if split == "dev" else "PENDING"
+            if (
+                row["commit_sha"] != pin["commit_sha"]
+                or row["checkpoint"] != expected
+                or row["split"] != split
+            ):
+                raise ValueError("unexpected repository checkpoint")
+        run_id = run["run_id"]
+        runs = {b: runner.Evaluation() for b in ("B0", "B1", "B2")}
+        items = load_dev()
+        for b, result in runs.items():
+            for repeat in range(1, runner.REPEATS + 1):
+                for q in items:
+                    tid = f"{run_id}-final-{b}-{q.id}-{repeat}"
+                    cell = json.loads(
+                        (
+                            FULL / "dev/cells" / (sha256(tid.encode()).hexdigest() + ".json")
+                        ).read_text()
+                    )
+                    trace = runner.TraceRecord.model_validate(cell["trace"])
+                    obs = runner.Observation.model_validate(cell["observation"])
+                    require_dev(trace)
+                    if (
+                        (trace.run_id, trace.trace_id, trace.baseline, trace.sample_id)
+                        != (run_id, tid, b, q.id)
+                        or (obs.sample_id, obs.repeat, obs.category, obs.sample_score)
+                        != (q.id, repeat, q.kind, trace.sample_score)
+                        or obs.cost_usd != sum(u.cost_usd for u in trace.usage)
+                    ):
+                        raise ValueError("Dev checkpoint mismatch")
+                    result.rows.append(obs)
+                    result.dev.append(
+                        runner.DevEvidence(
+                            trace,
+                            cell["recall"],
+                            trace.answer.strip().startswith("ABSTAIN"),
+                            invalid_citations=cell["invalid_citations"],
+                        )
+                    )
+        paid = [json.loads(r[0]) for r in db.execute("SELECT result FROM charges")]
+        if (
+            sum(c["role"] == "judge" for c in paid) != 108
+            or not isclose(fsum(c["cost_usd"] for c in paid), run["used"], abs_tol=1e-12, rel_tol=0)
+            or not isclose(
+                fsum(c["cost_usd"] for c in paid if c["role"] == "answer"),
+                fsum(o.cost_usd for r in runs.values() for o in r.rows),
+                abs_tol=1e-12,
+                rel_tol=0,
+            )
+        ):
+            raise ValueError("Dev checkpoint charges differ")
+        db.execute("UPDATE run SET resume_count=resume_count+1")
+    return runner.run_suite(Factory(FULL), run_id, directory=ROOT / "reports", completed_dev=runs)
+
+
 def run_full(cap):
     """Use the caller-approved Stage 3B budget across both isolated splits."""
     run_id = start_ledger(FULL / "ledger.sqlite", cap)
@@ -283,13 +366,18 @@ def main():
     parser.add_argument(
         "--max-cost-usd", type=stage_cap, help="Stage 3B budget in USD (0 < cap <= 5)"
     )
+    parser.add_argument("--resume-after-dev", action="store_true")
     args = parser.parse_args()
+    if args.resume_after_dev and not args.stage3b_approved:
+        parser.error("resume requires approved Stage 3B")
     if args.stage3b_approved != (args.max_cost_usd is not None):
         parser.error("only approved Stage 3B requires --max-cost-usd")
     os.umask(0o077)
     if args.micro:
         # No credentials or transport required to prove a pre-dispatch denial.
         print(micro_breaker(FULL, None))
+    elif args.resume_after_dev:
+        resume_after_dev(args.max_cost_usd)
     else:
         run_full(args.max_cost_usd)
 

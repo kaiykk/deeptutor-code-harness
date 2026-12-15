@@ -246,12 +246,14 @@ def _evolve(runtime, factory, items, initial, run_id):
     return policy, history, traces
 
 
-def run_suite(factory, run_id: str, directory=Path("reports")):
+def run_suite(factory, run_id: str, directory=Path("reports"), *, completed_dev=None):
     """factory(split) must create a fresh context-managed Runtime in each process."""
     items = load_dev()
     policies = {name: HarnessPolicy() for name in ("B0", "B1", "B2")}
     with factory("dev") as runtime:
-        runs = {k: evaluate(runtime, items, k, v, run_id) for k, v in policies.items()}
+        runs = completed_dev
+        if runs is None:
+            runs = {k: evaluate(runtime, items, k, v, run_id) for k, v in policies.items()}
         if any(aggregate(runs[name].rows).std > 0.03 for name in ("B0", "B2")):
             raise RuntimeError("ADR-002 requires a larger pilot before evolution")
         policies["B3"], history, traces = _evolve(runtime, factory, items, runs["B2"], run_id)

@@ -2,7 +2,9 @@
 
 ## 当前状态
 
-**2026-12-15 · codex · STAGE_3B_IN_PROGRESS**。Gate 3A 已放行，分支 `kaiykk/s3b-full-benchmark-codex` 认领 B0 末轮修复、两仓真跑、四视图验收及实验卡。预算上限 4.94 USD，盲测只经隔离门控。B0 末轮终止提示、工具拦截审计与非致命返回已在 `eval_suite/` 和 `tests/test_phase1a_wiring.py` 落地，203 项通过、4 项真实盲测依赖排除（LOCALLY_VERIFIED）。补齐 `eval_suite/wiring.py` 与 `runner.py` 批次结算、四份输出和私有断点。扩展后离线 205 项通过、4 项排除，原空态与预览 E2E 3 项通过，端口已关闭（LOCALLY_VERIFIED）。下一步等待 Dev 原生索引核验后正式运行，未推送。
+**2026-12-15 · codex · STAGE_3B_IN_PROGRESS**。Gate 3A 已放行，分支 `kaiykk/s3b-full-benchmark-codex` 认领 B0 末轮修复、两仓真跑、四视图验收及实验卡。预算上限 4.94 USD，盲测只经隔离门控。B0 末轮终止提示、工具拦截审计与非致命返回已在 `eval_suite/` 和 `tests/test_phase1a_wiring.py` 落地，203 项通过、4 项真实盲测依赖排除（LOCALLY_VERIFIED）。补齐 `eval_suite/wiring.py` 与 `runner.py` 批次结算、四份输出和私有断点。扩展后离线 205 项通过、4 项排除，原空态与预览 E2E 3 项通过，端口已关闭（LOCALLY_VERIFIED）。未推送。
+
+**2026-12-15 · codex · LOCALLY_VERIFIED**。Dev 原生入库 4168/4168，图索引按固定 SHA 复用。已完成 Dev B0–B2 135 格，325 笔结算 0.226075641 USD，首次盲测准备时触发通用扫描默认 64 MiB 容量限制，无盲测派发。两仓统一改用 192 MiB 扫描容量，文件和隐私约束不变。离线账本副本已验证 135 格恢复及重复恢复拒绝。下一步以同一 `.cache/stage3b/ledger.sqlite` 继续隔离门控。
 
 ## 上一阶段
 

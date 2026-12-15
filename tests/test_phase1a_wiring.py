@@ -722,3 +722,20 @@ def test_batch_requires_settlement_and_shared_identity(tmp_path):
     assert result.counts.DONE == 2 and result.run_id == run_id
     assert result.budget_used_usd == pytest.approx(2 * 0.0001632 + 0.1)
     assert result.budget_cap_usd == 4.94
+
+
+def test_resume_refuses_missing_incomplete_or_charged_blind_ledger(cli):
+    args = ("--stage3b-approved", "--max-cost-usd", "4.94", "--resume-after-dev")
+    with pytest.raises(ValueError, match="prior ledger"):
+        cli(*args)
+    path = wiring.FULL / "ledger.sqlite"
+    billing.start_ledger(path, 4.94)
+    with pytest.raises(ValueError, match="repository checkpoint"):
+        cli(*args)
+    with closing(Ledger(path)) as ledger:
+        meter = billing.Meter(ledger, wiring.PINS["holdout"]["repo_id"], fake_provider([]))
+        meter.arm("synthetic", "answer")
+        meter.create(**Sampling(model=MODEL).options())
+    with pytest.raises(ValueError, match="pre-blind ledger"):
+        cli(*args)
+    wiring.runner.run_suite.assert_not_called()
