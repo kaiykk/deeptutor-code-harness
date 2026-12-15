@@ -1,50 +1,27 @@
-# PROGRESS.md — CodeTutor Harness 跨工具共享进度
+# CodeTutor Harness 共享进度
 
 ## 当前状态
-- **阶段**：`GATE_2_READY_FOR_STAGE_3`（Stage 1.5 与 Stage 2A / 2B / 2C 已全部通过独立复验并零冲突合入 `main`；全量 156/156 测试通过 + 隐私/路径零泄露扫描通过并自动推送至 `kaiykk/deeptutor-code-harness`；等待用户确认 Gate 2 放行 **Stage 3 首轮 2 仓 30 题实跑**）。
-- **远端发布策略**：已启用 `scripts/publish_verified_main.py`（自动执行 `scripts/check_publish_hygiene.py --check-history` 零泄露扫描后推送至 `kaiykk/deeptutor-code-harness`）。
-- **当前活跃任务**：
-  - `Stage 0` · 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
-  - `Stage 1`（Pure-Web `/eval-lab` 4 视图 + 变体 A 只读 HTTP API）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
-  - `Stage 1.5`（GitHub 隐私质检脚本 + 首次推送 `kaiykk/deeptutor-code-harness`）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
-  - `Stage 2A`（三层 Code-GraphRAG + 自适应路由 + 行级确定性校验 + `DeepSeekApiExecutor`）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
-  - `Stage 2B`（`2→200` 仓断点续跑批处理 Harness + Phase 2 AST 合成器）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
-  - `Stage 2C`（独立真实源 30 题黄金集 + B0–B3 评测管线 + RAGAS/DeepEval + Holdout 盲锁自进化门控）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
-  - `Stage 3`（端到端联调 + 首轮 2 仓 30 题 `B0→B3` 实跑与 3 轮进化 + 真数据浏览器复验）· 状态：`BLOCKED_BY_GATE_2`（待用户放行）
-- **分工模式**：Antigravity (`agy`) 负责 ADR 门控审查、Orca 阶段编排与独立复验；Codex (`codex`，`gpt-6.3-astra / xhigh`) 在隔离 Worktree 并行实现、验收后执行发版质检并自动推送 GitHub；用户在关键 Gate 拍板。
 
----
+**2026-12-15 · codex · STAGE_3A2_READY_FOR_GATE_3A_REVIEW**。Gate 3A 待独立复审。B0 四题均未完成，多轮工具请求被拦截时正式评测仍会中止。Stage 3B 未放行，两仓 30 题全量评测和三轮进化尚未执行，正式看板保持 `PENDING_RUN`。
 
-## 进度日志
+- [Stage 3A.2 试跑报告](docs/STAGE3A_CANARY_REPORT.md) · [脱敏汇总](artifacts/stage3a/canary_summary.json) · [ADR-003 第 7 节](docs/adr/ADR-003-llm-local-embedding-and-eval-compat.md) · [离线复核与 Stage 3B 入口](eval_suite/USAGE.md)
+- 两轮试跑累计结算 0.056808504 USD，无待核账，按原 5 USD 总预算剩余 4.943191496 USD。该余额不代表新授权。
+- 下一步由独立审核方复核 B0 未完成的处理和费用外推，再决定 Gate 3A。保持 Holdout 盲锁，不启动付费运行、不写正式报表、不推送。
 
-### 2026-12-14 · agy & codex · Stage 1.5 首推与 Stage 2A / 2B / 2C 全量集成复验通过并自动推送 GitHub
-- **已完成事项**：
-  1. **Stage 1.5**（`e41ff2a`）：完成 `scripts/check_publish_hygiene.py`、`scripts/publish_verified_main.py`、`README.md` 及 31/31 隐私质检单测，创建私有仓库 `kaiykk/deeptutor-code-harness` 并完成首次推送。
-  2. **Stage 2A**（`12731dd`）：完成三层 Code-GraphRAG 索引与隔离存储（`code_harness/graph/`）、自适应路由与 L3 动态补证（`code_harness/router/`）、行级确定性校验与拒答（`code_harness/verifier/`）、可插拔 `DeepSeekApiExecutor`（`code_harness/executor/`）及懒加载查询端点（`adapters/deeptutor/query_api.py`），53/53 单测通过。
-  3. **Stage 2B**（`fbcdcdd`）：完成 `2→200` 仓声明式清单校验、SQLite 断点续跑账本、并发预算熔断闸（`code_harness/batch/`）与 Phase 2 AST 零人工任务合成器（`code_harness/synth/`），50/50 单测通过。
-  4. **Stage 2C**（`d1d3557`）：基于两仓真实文档与源码独立构建 30 题黄金评测集（`bytedance/deer-flow` Dev 15 题 + `deepseek-ai/deepseek-harness` 物理盲锁 Holdout 15 题，4/5/3/3 切分、54 处行级证据区间与 6 个负样本全部机检通过、0 AST 合成题、SHA-256 锁定），实现 `ADR-002` 连续复合主分、3 次重复方差、配对胜负平、6 类 Failure 归因、盲锁门控与 `ADR-005` B0 原生适配器，46/46 单测通过。
-  5. **全量联合复验与自动推送**：三路分支零冲突合入 `main`；联合运行 `pytest tests/ eval_suite/tests/test_judges.py` **156/156 全部通过（11.51s）**；运行 `scripts/check_publish_hygiene.py --check-history` 确认 **0 密钥、0 `.env`、0 本机路径/身份残留**，已自动推送至 `origin/main`。
-- **证据等级**：`INDEPENDENTLY_VERIFIED`（4 路 Codex `gpt-6.3-astra / xhigh` 交付 + Antigravity 全量独立复跑与数据集核验）。
-- **阻塞点 / 待确认项**：Gate 2（`gate_c19541e311c4`）待用户审阅并确认 Stage 3 首轮 2 仓 30 题在线 DeepSeek 实跑预算护栏。
-- **下一步原子动作**：用户确认放行 Gate 2 后，解锁 Stage 3 执行全链路真跑（`B0→B3` + 3 轮进化），切回前端 `REAL DATA` 浏览器实测截图，自动回填《面试实验卡》并再次自动推送 GitHub。
+## 合并前清理 · 2026-12-15 · codex · LOCALLY_VERIFIED
 
-### 2026-12-14 · agy · Gate 1 独立复验与用户通过、隐私路径脱敏、启动 GitHub 自动推送与 Stage 2 并行施工
-- **已完成事项**：
-  1. 独立复验 Stage 1 交付物（`pytest` 29/29 通过、严格 `tsc --noEmit` 0 错、Playwright 3/3 通过、Orca 浏览器控制台 0 错、上游后端 0 改、冻结契约 0 改、前端静态导入 fixture 0 处、6 张 `1440×900` 截图逐张审看通过），用户确认 **通过 Gate 1**。
-  2. 将 Stage 1 合并至 `main`，放行 Orca Gate 1 并释放 Stage 1 Worker；同时完成所有受跟踪文件的本机绝对路径与主机名脱敏，重置基线作者为 GitHub noreply 邮箱（零本地路径、零凭据进入 GitHub 历史）。
-  3. 同步写入「阶段验收合格后先过隐私/路径扫描再自动 push 至 `kaiykk/deeptutor-code-harness`」协作规则。
-  4. 并行派发 4 个隔离 Worktree Codex Worker（均为 `gpt-6.3-astra / xhigh`）：`Stage 1.5`（发版质检 + 建仓首推）、`Stage 2A`、`Stage 2B`、`Stage 2C`，并挂载 **Gate 2** 阻塞 Stage 3 真跑。
-- **证据等级**：`INDEPENDENTLY_VERIFIED`（Stage 1 全项复验通过，发版路径与密钥扫描 0 命中）。
-- **下一步原子动作**：等待 `Stage 1.5` 完成首次 GitHub 推送及 `Stage 2A/2B/2C` 完成单测自验后，进入 Gate 2 独立复核并自动推送 Stage 2 成果。
+分支 `kaiykk/s3a-canary-pilot-codex`。删除一次性回放、汇总导出和试跑专用断点恢复代码，保留上述审计产物。`eval_suite/wiring.py`、`billing.py`、`indexing.py`、`b0_deeptutor.py` 保留正式接线。`eval_suite/runner.py` 恢复 Stage 2C 固定三次重复。正式预算由调用方显式指定，新工作树可独立建账，不读取历史缓存。
 
-### 2026-12-14 · codex · Stage 1 Pure-Web `/eval-lab` 与变体 A 只读 API 交付
-- **产物**：`adapters/deeptutor/app.py`、`adapters/deeptutor/eval_lab.py`、`scripts/dev_web.py`、`upstream/deeptutor/web/app/(workspace)/eval-lab/*`（7 新增 + 侧栏 2 处挂载）、`tests/test_eval_lab_api.py`、`tests/e2e/eval_lab.spec.ts`、`artifacts/stage1_ui/`（6 张 1440×900 PNG + `browser_verification.json`）、`docs/STAGE1_EVAL_LAB.md`。
-- **证据等级**：`INDEPENDENTLY_VERIFIED`（Codex 自测 + Antigravity 独立复验全部通过，已合并 `main`）。
+回归合入 `tests/test_phase1a_wiring.py` 和 `tests/test_graph_router.py`。离线验证 **202 项通过，4 项真实盲测依赖显式排除**。另在无历史缓存、无数据集和模型的临时副本中以真实 SQLite 建账，模拟正式评测调用。`--micro` 触发熔断，零派发、零费用。Ruff、Git 空白检查和排除盲锁 JSONL 的隐私扫描通过。本次零在线调用，未执行正式评测，B0 末轮终止行为留待 Stage 3B 处理。
 
-### 2026-12-14 · agy & codex · Stage 0 底座探针、4 变体实测、ADR-003 在线冒烟与 Gate 0 签字通过
-- **已完成事项**：
-  1. 锁定纯 Web 版 `HKUDS/DeepTutor` v1.7.7（`1961fbe`）与组合 A 两仓 SHA（`bytedance/deer-flow@ae80d6ad` Dev + `deepseek-ai/deepseek-harness@5cbf6b8d` Holdout）。
-  2. 完成 `ADR-001` 四变体实测（259 包零冲突，原版代理 30 分钟超时，8 次 35s 延迟/SSE 全 200），正式采纳 **变体 A（外层 `FastAPI app.mount`，0 改上游后端，保留 C 作退路）**。
-  3. 完成 `ADR-003` 本地 `BAAI/bge-m3` ONNX 实测与在线 1 样本 `DeepSeek API + RAGAS 0.4.4 (0.6824) + DeepEval 4.3.7 (1.0)` 冒烟测试（`PASSED`）。
-  4. `ADR-001` ~ `ADR-006` 全部签字 `ACCEPTED`，`contracts/schemas.json` + Pydantic + TS + `FIXTURE_` 样板 12/12 单测通过，Gate 0 放行并合入 `main`。
-- **证据等级**：`INDEPENDENTLY_VERIFIED`。
+## 阶段里程碑
+
+| 日期 | 阶段与工具 | 结果 | 证据等级 |
+|---|---|---|---|
+| 2026-12-14 | Stage 0 · agy / codex | 固定 DeepTutor v1.7.7 及两仓版本，采纳变体 A，ADR-001 至 ADR-006 通过，冻结契约与样板。 | INDEPENDENTLY_VERIFIED |
+| 2026-12-14 | Stage 1 · agy / codex | 纯 Web `/eval-lab` 四视图和只读 HTTP API 通过 Gate 1，见 [验收记录](docs/STAGE1_EVAL_LAB.md)。 | INDEPENDENTLY_VERIFIED |
+| 2026-12-14 | Stage 1.5 · agy / codex | 建立发版隐私扫描及私有仓库发布流程，完成首次推送。 | INDEPENDENTLY_VERIFIED |
+| 2026-12-14 | Stage 2A / 2B / 2C · agy / codex | 图检索与路由、批处理与预算护栏、黄金集与盲锁进化合入 `main`，联合复验 156 项通过。Gate 2 仅放行受限 Dev 试跑。 | INDEPENDENTLY_VERIFIED |
+| 2026-12-14 | Stage 3A · codex | 四题 Dev 首跑，12 次生成和 9 次评审，结算 0.014511936 USD。B0 停在计划，B1/B2 可答题全部拒答。 | LOCALLY_VERIFIED |
+| 2026-12-15 | Stage 3A.1 · codex | 离线验证 B0 多轮工具守卫和分轮结算，修正同名符号、混合语言置信度与弱证据扩展。 | LOCALLY_VERIFIED |
+| 2026-12-15 | Stage 3A.2 · codex | MiniLM 冷建 B0 1,151.59 秒、图索引 506.90 秒。四题复测 19 次生成、9 次评审，结算 0.042296568 USD。B1 答出 C1，B2 答出 C1/C2，两者 C4 均正确拒答。B0 未通过作答检查。 | LOCALLY_VERIFIED |

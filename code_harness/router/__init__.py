@@ -26,33 +26,26 @@ __all__ = [
 ]
 
 
-def run_query(
-    index: GraphIndex,
-    repo_root: Path,
-    query: str,
-    *,
-    executor: QueryExecutor | None = None,
-    policy: HarnessPolicy | None = None,
-    baseline: str = "B2",
-    split: str = "dev",
-    category: str | None = None,
-    run_id: str = "interactive",
-    sample_id: str | None = None,
-) -> TraceRecord:
-    """Return an unjudged trace. Stage 2C must set passed/sample_score before reporting."""
-    policy = policy or HarnessPolicy()
-    executor = executor or DeepSeekApiExecutor()
-    found = retrieve(index, repo_root, query, policy=policy, baseline=baseline)
-    usage = found.usage
+def sufficient(found, policy):
+    return bool(
+        found.evidence and found.confidence > 0 and found.confidence >= policy.evidence_threshold
+    )
+
+
+def gate_generation(index, repo_root, found, policy, generated, *, diagnostics=None):
+    """Validate a draft against the exact retrieved scope, including the abstention gate."""
+    usage = []
     ranges = ", ".join(dict.fromkeys(e.file_path for e in found.evidence))
     abstain = "ABSTAIN — insufficient verified evidence. Searched: " + (
         ranges or "no matching files"
     )
     answer = abstain
     citations = []
-    if found.evidence and found.confidence > 0 and found.confidence >= policy.evidence_threshold:
-        generated = executor.execute(query, found.evidence, hints=policy.sop_hints)
+    decision = "insufficient_evidence"
+    invalid = 0
+    if generated is not None:
         usage.extend(generated.usage)
+    if generated is not None and sufficient(found, policy):
         start = perf_counter()
         for claim in generated.citations:
             checked = verify_citation(
@@ -76,15 +69,54 @@ def run_query(
             invalid += 1
         conflict = found.route_type == "CONFLICT_AUDIT"
         both = {Path(c.file_path).suffix.lower() in DOCS for c in citations} == {True, False}
-        if citations and not invalid and generated.answer.strip() and (not conflict or both):
-            answer = generated.answer.strip()
+        if invalid:
+            decision = "invalid_citation"
+        elif not generated.answer.strip():
+            decision = "empty_draft"
+        elif not citations:
+            decision = "missing_citations"
+        elif conflict and not both:
+            decision = "missing_conflict_side"
         else:
+            decision = "accepted"
+            answer = generated.answer.strip()
+        if decision != "accepted":
             # A mixed answer cannot be safely split into supported claims.
             citations = []
-            answer = abstain + f". Citation gate rejected answer ({invalid} invalid)."
-        usage.append(measured(f"verify invalid={invalid}", start))
+            answer = abstain + f". Citation gate: {decision}."
+        usage.append(measured(f"verify decision={decision} invalid={invalid}", start))
     else:
         usage.append(measured("abstain:insufficient_evidence", perf_counter()))
+    if diagnostics is not None:
+        diagnostics.update(decision=decision, invalid_citations=invalid)
+    return answer, citations, usage
+
+
+def run_query(
+    index: GraphIndex,
+    repo_root: Path,
+    query: str,
+    *,
+    executor: QueryExecutor | None = None,
+    policy: HarnessPolicy | None = None,
+    baseline: str = "B2",
+    split: str = "dev",
+    category: str | None = None,
+    run_id: str = "interactive",
+    sample_id: str | None = None,
+) -> TraceRecord:
+    """Return an unjudged trace. Stage 2C must set passed/sample_score before reporting."""
+    policy = policy or HarnessPolicy()
+    executor = executor or DeepSeekApiExecutor()
+    found = retrieve(index, repo_root, query, policy=policy, baseline=baseline)
+    usage = found.usage
+    generated = None
+    if sufficient(found, policy):
+        generated = executor.execute(query, found.evidence, hints=policy.sop_hints)
+    answer, citations, generation_usage = gate_generation(
+        index, repo_root, found, policy, generated
+    )
+    usage.extend(generation_usage)
     categories = {
         "FAST_SINGLE_HOP": "C1",
         "DEEP_MULTI_HOP": "C2",

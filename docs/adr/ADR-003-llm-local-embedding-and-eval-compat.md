@@ -45,3 +45,23 @@ M3 文件超过 2 GB，故补测小模型。两者向量维度、有限性和非
 - **实测结果**：`deepseek_live_smoke = PASSED`（详见 [adr003_smoke.json](../../artifacts/stage0/adr003_smoke.json)）。
 - **端到端指标与用量**：`RAGAS 0.4.4 AnswerRelevancy = 0.6824`，`DeepEval 4.3.7 AnswerRelevancyMetric = 1.0`，4 次调用均精确返回 `prompt_tokens / completion_tokens`（合计 1,541 prompt + 82 completion tokens），零格式崩溃、零凭据泄露。
 - **默认本地 Embedding 锁定**：`BAAI/bge-m3` 官方 ONNX（`10 × 1024`，冷载 `2.88s`、10 段 `0.156s`、峰值 `1602 MiB`），保留 `BAAI/bge-small-en-v1.5` 量化 ONNX 作为资源受限备选。
+
+## 7. Stage 3A.2 触发第 4 节并切换默认模型（2026-12-15 · codex）
+
+Stage 3A 的 `deer-flow` 单仓已使第 4 节推翻条件成立。M3 在两套索引上的累计工作时间约 7.45 h，包含停机前按日志重建的区间，部分计时重叠。自 3A.2 起，第 2、6 节中的 M3 默认选型由本节替代。B0–B3 统一采用 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`，保留 M3 显式调用。DeepSeek 和评委协议不变。
+
+[Qdrant 量化 ONNX 固定版本](https://huggingface.co/Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/tree/faf4aa4225822f3bc6376869cb1164e8e3feedd0) 为 `faf4aa4225822f3bc6376869cb1164e8e3feedd0`。本次核对了 `model_optimized.onnx` 的 LFS SHA-256，以及 `tokenizer.json`、`config.json`、`tokenizer_config.json`、`special_tokens_map.json` 的 Git 对象摘要。仅 [预备脚本](../../scripts/stage0_embedding.py) 下载文件。FastEmbed 0.9.1 指向指定目录，`local_files_only=True`、`HF_HUB_OFFLINE=1`、CPU 4 线程、批大小 64。缺权重即停止。Embedding API 支出为零。
+
+| 独立进程，同一批自写片段 | 本地文件字节 | 冷加载 s | 10 段 s | 峰值 RSS MiB | 维度 |
+|---|---:|---:|---:|---:|---:|
+| M3，第 5 节历史基准 | 2,284,696,739 | 1.6833 | 0.1692 | 1,598.25 | 1,024 |
+| MiniLM，本轮实测 | 252,138,706 | 0.6176 | 0.0287 | 787.84 | 384 |
+
+10 段编码快约 5.90 倍，另测中文问句和英文代码各一条。两批维度、有限性与非零范数均通过。冷加载不含下载，未清空系统文件缓存。MiniLM 分词器上限 128 tokens，长块后部内容可能无法参与稠密相似度计算。B0 仍由上游使用原 512/50 分块，B1/B2 保留全量图和稀疏索引。此探针未衡量跨语言召回质量。
+
+| deer-flow 冷建 | M3 累计估算 s | MiniLM 实测 s | 提速 | 块数 | 向量数变化 |
+|---|---:|---:|---:|---:|---:|
+| B0 原生 LlamaIndex | 11,639.03 | 1,151.59 | 10.11× | 34,449 | 34,449 → 34,449 |
+| B1/B2 共用 Code-GraphRAG | 15,192.11 | 506.90 | 29.97× | 97,739 | 97,739 → 24,914 |
+
+两条新任务各用独立空缓存，图冷建与 B0 部分并行。两项计时相加由 26,831.15 s 降至 1,658.49 s，约 16.18×，实际并行墙钟不能按和计算。B0 只换编码器。图索引提速还包含选择性编码，不能归因于模型一项。图与 BM25 两份文件逐字节未变。详见 [Dev 试跑报告](../STAGE3A_CANARY_REPORT.md) 与 [脱敏汇总](../../artifacts/stage3a/canary_summary.json)。

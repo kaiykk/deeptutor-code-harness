@@ -13,6 +13,7 @@ class HarnessPolicy(BaseModel):
     min_confidence: float = Field(default=0.7, ge=0, le=1)
     evidence_threshold: float = Field(default=0.45, ge=0, le=1)
     max_hops: int = Field(default=2, ge=1, le=2)
+    prefer_exact_symbol: bool = False
     max_tool_steps: int = Field(default=3, ge=0, le=3)
     import_weight: float = Field(default=0.75, ge=0, le=1)
     event_weight: float = Field(default=0.65, ge=0, le=1)
@@ -45,7 +46,9 @@ def classify_query(query: str) -> Intent:
         ),
         (
             "CONFLICT_AUDIT",
-            r"conflict|outdated|discrepanc|mismatch|contradict|versus|\bvs\b|inconsistent|冲突|差异|不一致|过时|对照",
+            r"conflict|outdated|discrepanc|mismatch|contradict|versus|\bvs\b|inconsistent|冲突|差异|不一致|过时|对照"
+            r"|(?:旧版?|此前|之前|过去|曾经|原先|原来).{0,100}(?:现在|如今|当前|新版|依然|仍然|还会)"
+            r"|\b(?:old|previously|formerly|used to|legacy)\b.{0,100}\b(?:now|today|current|still)\b",
             "compare documentation and source",
         ),
         (

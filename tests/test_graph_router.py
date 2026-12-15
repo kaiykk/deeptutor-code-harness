@@ -212,8 +212,8 @@ def test_cache_and_isolation(index, repo, tmp_path):
         assert {n.file_path for n in second.graph.nodes.values()} == {"alt.py"}
         assert "launch" not in second.sparse.postings
         # Fallback also stores a contiguous lexical chunk of this file.
-        assert len(second.vectors) == 1 + int(second.graph.parse_degraded["alt.py"])
-        assert len(second.vectors) == len(second.sparse.chunks)
+        assert len(second.sparse.chunks) == 1 + int(second.graph.parse_degraded["alt.py"])
+        assert len(second.vectors) == 1 and second.dense_ids.tolist() == [0]
         assert all(
             second.graph.nodes[c.node_id].file_path == "alt.py" for c in second.sparse.chunks
         )
@@ -594,3 +594,171 @@ def test_query_api(monkeypatch, tmp_path):
     assert response.headers["X-CodeTutor-Evaluation"] == "PENDING_RUN"
     assert response.json()["citations"]
     SCHEMA.validate(response.json())
+
+
+def test_sparse_only_slots_and_dense_scatter(tmp_path):
+    import numpy as np
+
+    files = {
+        "settings.yaml": "retry_limit: 4\n",
+        "tests/test_widget.py": "def fake_widget(): return 42\n",
+        "worker.py": "def real_widget(): return 7\n",
+        "window.py": "".join(f"# marker{i}\n" for i in range(1, 82)),
+    }
+    root = populate(tmp_path / "source", files)
+    idx = build_index(root, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder(), length_key=len)
+    ids = set(idx.dense_ids.tolist())
+    assert idx.vectors.shape == (len(ids), 256)
+    assert len(ids) < len(idx.sparse.chunks)
+    windows = {}
+    for i, c in enumerate(idx.sparse.chunks):
+        node = idx.graph.nodes[c.node_id]
+        if node.file_path == "window.py":
+            windows[c.start_line] = i in ids
+        if idx.graph.kinds[c.node_id] == "ConfigKey" or node.file_path.startswith("tests/"):
+            assert i not in ids
+    assert windows == {1: True, 41: False, 81: True}
+    for query in ("fake_widget", "retry_limit"):
+        hit = idx.search(query)[0]
+        assert hit.exact and hit.bm25 > 0 and hit.cosine == 0.0
+    assert idx.search("real_widget")[0].cosine > 0
+    original = idx.dense_ids.copy()
+    for invalid in (original[:-1], original[::-1], original.astype(float), original + 100):
+        np.save(idx.folder / "dense_ids.npy", invalid)
+        with pytest.raises(ValueError, match="Incomplete"):
+            load_index(tmp_path / "idx", REPO, SHA, embedder=HashEmbedder())
+
+
+def test_all_sparse_and_wrong_metadata(tmp_path):
+    class NoEncoder(HashEmbedder):
+        def embed(self, texts):
+            pytest.fail("no vectors expected")
+
+    root = populate(tmp_path / "source", {"test_x.py": "def probe(): return True\n"})
+    idx = build_index(root, REPO, SHA, tmp_path / "idx", embedder=NoEncoder())
+    assert idx.vectors.shape == (0, 256)
+    assert idx.search("probe")[0].exact
+    path = idx.folder / "meta.json"
+    meta = json.loads(path.read_text())
+    assert meta["version"] == 2 and meta["dim"] == 256
+    for change in (dict(version=1), dict(dim=384), dict(model="other")):
+        path.write_text(json.dumps(meta | change))
+        with pytest.raises(ValueError, match="mismatch"):
+            load_index(tmp_path / "idx", REPO, SHA, embedder=NoEncoder())
+
+
+def test_multilingual_default_local_only(tmp_path, monkeypatch):
+    from code_harness.embeddings import LocalMultilingualEmbedder
+    from scripts import stage0_embedding
+
+    monkeypatch.setenv("LOCAL_EMBEDDING_DIR", str(tmp_path))
+    monkeypatch.setattr(stage0_embedding, "prepare", lambda _: pytest.fail("unexpected download"))
+    encoder = LocalMultilingualEmbedder()
+    assert encoder.model_dir == tmp_path and encoder.dim == 384
+    with pytest.raises(RuntimeError, match="LOCAL_EMBEDDING_DIR"):
+        encoder.embed(["查询"])
+
+
+def synthetic_index(tmp_path, files, embedder=None):
+    root = populate(tmp_path / "source", files)
+    return root, build_index(root, REPO, SHA, tmp_path / "idx", embedder=embedder or HashEmbedder())
+
+
+def test_generic_names_do_not_crowd_out_semantic_hit(tmp_path):
+    from code_harness.graph.store import _rank_score, asks_for_tests
+
+    class KnownAlignment:
+        dim = 2
+        model_id = "two-dimensional-test"
+
+        def embed(self, texts):
+            return [
+                [1, 0] if "reconnect" in text or "断线重试" in text else [0, 1] for text in texts
+            ]
+
+    files = {f"tests/fake{i}.py": "def send(): return 'send send send'" for i in range(16)}
+    files["delivery.py"] = "def reconnect(): return True"
+    root, idx = synthetic_index(tmp_path, files, KnownAlignment())
+    assert _rank_score([3, 3, 0, -1]).tolist() == [1, 1, 0, 0]
+    assert idx.definitions["send"] == 16
+    assert asks_for_tests("show send fixtures")
+    best = idx.search("send 断线重试")[0]
+    assert best.node.file_path == "delivery.py" and not best.exact
+    hits = idx.search("send", 12)
+    assert not any(h.unique for h in hits)
+    # Same tied BM25 vote, plus 1/16 for the homonym. Test paths are
+    # discounted only when the query does not explicitly request tests.
+    for query, factor in [("send", 0.5), ("send 测试", 1)]:
+        hit = next(h for h in idx.search(query, 40) if h.exact)
+        assert hit.score == pytest.approx((1 + 1 / 16) * factor)
+    result = retrieve(idx, root, "send 失败会如何处理重连？", baseline="B1")
+    assert result.confidence < 0.45
+    assert not result.graph.nodes and not result.escalated
+
+
+def test_mixed_script_confidence_and_missing_identifiers():
+    from code_harness.router.retrieval import _strength
+
+    e = SimpleNamespace(file_path="src/worker.py", excerpt="def render(): pass")
+    assert _strength("render 渲染异常会丢弃哪些字段", [e], True, 0.85) < 0.65
+    assert _strength("render supports AbsentBackend", [e], True, 0.99) == 0
+    assert _strength("render", [e], True) == 0.95
+    assert _strength("render", [e], False) < 0.65
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "之前指南建议用批量模式，如今的实现也是这样吗",
+        "旧版指南提到热更新，当前行为是什么",
+        "The legacy documentation says X. Is that still correct?",
+    ],
+)
+def test_implicit_comparison(query):
+    assert classify_query(query).route_type == "CONFLICT_AUDIT"
+    assert classify_query("现在如何传递参数").route_type == "DEEP_MULTI_HOP"
+
+
+def test_disambiguation_preserves_graph_and_tool_limits(tmp_path):
+    from code_harness.router.retrieval import _expand
+
+    root, idx = synthetic_index(
+        tmp_path,
+        {
+            "aaa.py": "# import RenderEngine\n" * 18,
+            "consumer.py": "from renderer import RenderEngine\npipeline = RenderEngine()",
+            "renderer.py": "class RenderEngine:\n    def a(self): pass\n    def apply_filter(self): pass",
+            "codec.py": "class Codec:\n    def encode(self): pass\n    def reset(self): pass",
+        },
+    )
+    hits = grep_symbol(root, "RenderEngine", pins=idx.graph.pins, diversify=True)
+    assert hits[0] == ("consumer.py", 2)
+    assert len({file for file, _ in hits}) == len(hits)
+    seeds = [n.node_id for n in idx.graph.nodes.values() if n.symbol in {"Codec", "RenderEngine"}]
+    graph, _ = _expand(idx, seeds, HarnessPolicy(deep_k=4, max_hops=1), {}, "filter")
+    assert len(graph.nodes) == 4
+    assert "apply_filter" in {n.symbol for n in graph.nodes}
+    assert len({n.file_path for n in graph.nodes[2:]}) == 2
+
+
+def test_document_reference_must_resolve_to_one_pinned_source(tmp_path):
+    from code_harness.router.retrieval import _linked_chunk
+    from code_harness.router.tools import source_links
+
+    root, idx = synthetic_index(
+        tmp_path,
+        {
+            "one/src/queue.py": "def push(): return 1",
+            "two/src/queue.py": "def push(): return 2",
+            "one/src/stream.py": "def stream(): return 3",
+        },
+    )
+    assert not list(source_links("../src/stream.py"))
+    assert not list(source_links("/src/stream.py"))
+    assert _linked_chunk(idx, "Read src/queue.py push", "queue") is None
+    assert _linked_chunk(idx, "Read src/secret.py", "secret") is None
+    assert _linked_chunk(idx, "Read src/stream.py stream()", "stream")[:2] == (
+        "one/src/stream.py",
+        1,
+    )
+    assert _linked_chunk(idx, "Read src/stream.py", "unrelated") is None
