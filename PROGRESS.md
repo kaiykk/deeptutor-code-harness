@@ -2,6 +2,10 @@
 
 ## 当前状态
 
+**2026-12-15 · codex · STAGE_3B_IN_PROGRESS**。Gate 3A 已放行，分支 `kaiykk/s3b-full-benchmark-codex` 认领 B0 末轮修复、两仓真跑、四视图验收及实验卡。预算上限 4.94 USD，盲测只经隔离门控。B0 末轮终止提示、工具拦截审计与非致命返回已在 `eval_suite/` 和 `tests/test_phase1a_wiring.py` 落地，203 项通过、4 项真实盲测依赖排除（LOCALLY_VERIFIED）。下一步接通批次报告与账本检查，未推送。
+
+## 上一阶段
+
 **2026-12-15 · codex · STAGE_3A2_READY_FOR_GATE_3A_REVIEW**。Gate 3A 待独立复审。B0 四题均未完成，多轮工具请求被拦截时正式评测仍会中止。Stage 3B 未放行，两仓 30 题全量评测和三轮进化尚未执行，正式看板保持 `PENDING_RUN`。
 
 - [Stage 3A.2 试跑报告](docs/STAGE3A_CANARY_REPORT.md) · [脱敏汇总](artifacts/stage3a/canary_summary.json) · [ADR-003 第 7 节](docs/adr/ADR-003-llm-local-embedding-and-eval-compat.md) · [离线复核与 Stage 3B 入口](eval_suite/USAGE.md)

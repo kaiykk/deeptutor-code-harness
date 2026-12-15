@@ -115,10 +115,6 @@ def stage_snapshot(root, files, raw):
     return admitted
 
 
-class IncompleteNativeTurn(RuntimeError):
-    """A blocked tool request cannot count as a completed multi-round answer."""
-
-
 class NativeB0:
     def __init__(self, home, url, sampling, price, timeout, python, max_rounds=1, *, embedder=None):
         if type(max_rounds) is not int or not 1 <= max_rounds <= 3:
@@ -236,8 +232,6 @@ class NativeB0:
                     remaining -= len(content) + 2
                 retrieved.append((path, content))
         claims, malformed = parse_claims(text)
-        if self.max_rounds > 1 and result.get("blocked_tool_calls"):
-            raise IncompleteNativeTurn("native tool request blocked, incomplete turn")
         return Answer(
             text=text,
             abstained=text.strip().startswith("ABSTAIN"),

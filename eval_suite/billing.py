@@ -136,6 +136,16 @@ class Meter:
             options.pop("parallel_tool_calls", None)
             if self.round < self.limit and tools:
                 options.update(tools=tools, tool_choice="auto")
+            elif self.round == self.limit:
+                notice = (
+                    "Retrieval tool budget is exhausted and no further tool calls are available. "
+                    "Answer the user's question directly now based solely on the retrieved "
+                    "knowledge-base excerpts, or start with ABSTAIN if the evidence is insufficient. "
+                    "Do not emit tool calls or further search plans."
+                )
+                options["messages"] = [
+                    *options.get("messages", []), {"role": "user", "content": notice}
+                ]
         elif options.get("tools"):
             options["tool_choice"] = "none"
         payload = json.dumps(options, ensure_ascii=False).encode()

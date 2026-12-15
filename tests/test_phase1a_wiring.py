@@ -21,7 +21,7 @@ from code_harness.graph import build_index
 from code_harness.contracts import Usage
 from eval_suite import billing, wiring
 from eval_suite._native import local_search
-from eval_suite.b0_deeptutor import IncompleteNativeTurn, NativeB0, native_b0
+from eval_suite.b0_deeptutor import NativeB0, native_b0
 from eval_suite.evolution.proposer import HarnessPolicy
 from eval_suite.indexing import MODEL, CachedMiniLM
 from eval_suite.scoring.judges import JointVerdict, Sampling, single_call_judge
@@ -472,7 +472,7 @@ def test_native_propagates_injected_model_and_dimension(tmp_path, monkeypatch):
         assert request["embedding_dim"] == encoder.dim
 
 
-def test_blocked_turn_remains_fatal(tmp_path, monkeypatch):
+def test_blocked_turn_is_audited_and_scored(tmp_path, monkeypatch):
     path = tmp_path / "ledger.sqlite"
     billing.start_ledger(path, 1.0)
     sampling = Sampling(model=MODEL)
@@ -492,10 +492,21 @@ def test_blocked_turn_remains_fatal(tmp_path, monkeypatch):
             )
 
         monkeypatch.setattr(kb, "_invoke", blocked)
-        with pytest.raises(IncompleteNativeTurn):
-            wiring.invoke(meter, "answer", kb, NS(sampling=sampling, prompt="test"))
+        answer = wiring.invoke(meter, "answer", kb, NS(sampling=sampling, prompt="test"))
+        assert isinstance(answer, wiring.runner.Answer)
+        assert answer.text == "Still searching" and not answer.abstained
         assert len(calls) == 1 and kb.audit["blocked_tool_calls"] == 2
         assert ledger.summary().budget_used_usd == pytest.approx(meter.record["cost_usd"])
+
+
+def test_tool_only_turn_is_not_an_abstention():
+    from dataclasses import make_dataclass
+    from eval_suite._native import single_turn
+
+    turn = make_dataclass("Turn", ["text", "visible_text", "tool_calls"])
+    result = single_turn(turn("<｜｜DSML｜｜ calls></｜｜DSML｜｜ calls>", "", [{"name": "write"}]))
+    assert result.text == result.visible_text == "[Blocked tool call with no answer]"
+    assert not result.tool_calls
 
 
 def test_rag_scope_and_other_tools():
@@ -574,7 +585,17 @@ def test_native_tool_roundtrip_is_metered(tmp_path, native_source, rounds, refus
         assert "DSML" not in answer.text and answer.abstained == refusal
         assert ("ABSTAIN" if refusal else "Double the input") in answer.text
         assert len(calls) == rounds and "tools" not in calls[-1]
+        assert calls[-1]["messages"][-1] == {
+            "role": "user",
+            "content": (
+                "Retrieval tool budget is exhausted and no further tool calls are available. "
+                "Answer the user's question directly now based solely on the retrieved "
+                "knowledge-base excerpts, or start with ABSTAIN if the evidence is insufficient. "
+                "Do not emit tool calls or further search plans."
+            ),
+        }
         for intermediate in calls[:-1]:
+            assert calls[-1]["messages"][-1] not in intermediate["messages"]
             assert [t["function"]["name"] for t in intermediate["tools"]] == ["rag"]
         assert any(m["role"] == "tool" and "return x * 2" in str(m) for m in calls[1]["messages"])
         assert answer.usage[0].prompt_tokens == 20 * rounds
