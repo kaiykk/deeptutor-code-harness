@@ -1,7 +1,7 @@
 # PROGRESS.md — CodeTutor Harness 跨工具共享进度
 
 ## 当前状态
-- 2026-12-15 · codex · Stage 3A.2 · IN_PROGRESS · `kaiykk/s3a-canary-pilot-codex`。本轮授权仅限切换轻量模型、两套冷建与四题 Dev 在线复核，独立上限 0.25 USD，3B 仍锁定。
+- **当前阶段 · 2026-12-15 · codex · STAGE_3A2_READY_FOR_GATE_3A_REVIEW**。见 [试跑报告](docs/STAGE3A_CANARY_REPORT.md)、[脱敏汇总](artifacts/stage3a/canary_summary.json)、[ADR-003 第 7 节](docs/adr/ADR-003-llm-local-embedding-and-eval-compat.md)。B0 四格未完成，等待独立复审。只使用 [离线复核命令](eval_suite/USAGE.md)，禁止复跑付费请求、执行历史恢复命令或启动 3B。
 - **远端发布策略**：已启用 `scripts/publish_verified_main.py`（自动执行 `scripts/check_publish_hygiene.py --check-history` 零泄露扫描后推送至 `kaiykk/deeptutor-code-harness`）。
 - **当前活跃任务**：
   - `Stage 0` · 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
@@ -12,12 +12,18 @@
   - `Stage 2C`（独立真实源 30 题黄金集 + B0–B3 评测管线 + RAGAS/DeepEval + Holdout 盲锁自进化门控）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
   - `Stage 3A` · 状态为 `LOCALLY_VERIFIED`，12 次生成、9 次评审已结算，等待复审。
   - `Stage 3A.1` · 状态为 `LOCALLY_VERIFIED`，仅验证离线检索与模拟生成流程，真实回答质量待验证。
+  - `Stage 3A.2` · 状态为 `LOCALLY_VERIFIED`，MiniLM 冷建与四题在线诊断已核账，B0 正常作答检查失败。
   - `Stage 3B` · 状态为 `BLOCKED_BY_GATE_3A`，两仓 30 题与进化尚未运行。
 - **分工模式**：Antigravity (`agy`) 负责 ADR 门控审查、Orca 阶段编排与独立复验；Codex (`codex`，`gpt-6.3-astra / xhigh`) 在隔离 Worktree 并行实现、验收后执行发版质检并自动推送 GitHub；用户在关键 Gate 拍板。
 
 ---
 
 ## 进度日志
+
+### 2026-12-15 · codex · Stage 3A.2 在线封口 · LOCALLY_VERIFIED
+- 分支 `kaiykk/s3a-canary-pilot-codex`。工程提交 `da16a4b`，保留拦截失败与诊断的修复 `f176d50`。产物见页首。B0 冷建快 10.11×，图索引快 29.97×。B1 答出 C1，B2 答出 C1/C2，两者 C4 均正确拒答。10 条引用均有效，9 次评审走通。B0 四格仍停在计划，C4 未拒答。
+- 19 次生成、9 次评审，0.042296568 USD，无未结算。累计 0.056808504 USD，余 4.943191496 USD。按当前行为估算 3B 完整执行约 1.997938584 USD，含两仓串行冷建约 1.85 h。正式模式仍会因 B0 拦截而中止。离线 193 项通过、4 项真实盲测依赖排除，Ruff、Git 空白及排除盲测 JSONL 的卫生检查通过。
+- **下一步**。独立复核 B0 未完成的处理和费用外推，再决定 Gate 3A。保持盲锁，不改策略、不再派发、不写正式看板、不推送。
 
 ### 2026-12-15 · codex · Stage 3A.2 首格中断与离线核账 · LOCALLY_VERIFIED
 - B0 首格第三轮仍请求工具，已拦截且保留失败。三轮结算 0.006273036 USD。用原生事件、25 个原始块 ID 与文档库校对，沿用首次正文、时延及费用。只读重放零派发。受限试跑允许标记失败并收集诊断，正式模式仍报错。补充回归后 193 项通过，4 项盲测排除。沿用同一账本，只执行未派发部分。
