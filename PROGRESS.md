@@ -2,6 +2,14 @@
 
 ## 当前状态
 
+**2026-12-15 · codex · STAGE_3B_PAUSED_BY_USER · LOCALLY_VERIFIED**。用户要求关机暂停。已终止隔离子进程的原生入库，父进程按盲锁协议退出，已核对整组进程退出。未经用户明确续跑不得启动或付费。保留本工作树及依赖的 Stage 3A 环境、模型和 Stage 2C 固定源码缓存，禁止清理。
+
+- 原账本 `.cache/stage3b/ledger.sqlite`、备份 `pause-ledger.sqlite` 与 `pause-checkpoint.json` 均在该私有缓存内。清单 SHA-256 为 `33fc27d3dd1e580d8e8c74b9f813db97c06b64572fbfdb60bfb8c320d2cae477`。325/325 已结算，零待结，Dev 0.226075641 USD，Holdout 零派发，4.94 USD 上限剩余 4.713924359 USD。两份账本和两仓向量缓存 SQLite 完整性均为 ok。
+- Dev B0/B1/B2 各 45 格已保存于 `dev/cells/`；两仓图索引已完成。Holdout 图冷建 1165.83 秒，原生知识库入库中断，保留原目录、embedding-port 和向量缓存，无 ingested.json。尚未出盲测指标、三轮进化、B3、正式四报表、真实页面验收和实验卡。Gate 3 未就绪。中断时 Dev 账本 elapsed_ms 含等待盲测建库的时间，复盘时须单列。
+- **用户授权继续后**，先离线校验清单及原账本。当前 `--resume-after-dev` 仅接受 resume_count=0、Holdout PENDING，本次已经是 1、CLONED，直接调用会安全拒绝。先为本次已验哈希、零盲测预留、无待核账的关机断点补充一次性恢复及测试，使 runtime 从 CLONED 走到 INDEXED/TASKS_READY，复用图索引、同端口和原生入库缓存。不得重置数据库、提高上限或重派 Dev 135 格。继续只经 gate.py 盲跑，未授权不得启动。
+
+## 暂停前记录
+
 **2026-12-15 · codex · STAGE_3B_IN_PROGRESS**。Gate 3A 已放行，分支 `kaiykk/s3b-full-benchmark-codex` 认领 B0 末轮修复、两仓真跑、四视图验收及实验卡。预算上限 4.94 USD，盲测只经隔离门控。B0 末轮终止提示、工具拦截审计与非致命返回已在 `eval_suite/` 和 `tests/test_phase1a_wiring.py` 落地，203 项通过、4 项真实盲测依赖排除（LOCALLY_VERIFIED）。补齐 `eval_suite/wiring.py` 与 `runner.py` 批次结算、四份输出和私有断点。扩展后离线 205 项通过、4 项排除，原空态与预览 E2E 3 项通过，端口已关闭（LOCALLY_VERIFIED）。未推送。
 
 **2026-12-15 · codex · LOCALLY_VERIFIED**。Dev 原生入库 4168/4168，图索引按固定 SHA 复用。已完成 Dev B0–B2 135 格，325 笔结算 0.226075641 USD，首次盲测准备时触发通用扫描默认 64 MiB 容量限制，无盲测派发。两仓统一改用 192 MiB 扫描容量，文件和隐私约束不变。离线账本副本已验证 135 格恢复及重复恢复拒绝。下一步以同一 `.cache/stage3b/ledger.sqlite` 继续隔离门控。
