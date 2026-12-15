@@ -46,7 +46,9 @@ def classify_query(query: str) -> Intent:
         ),
         (
             "CONFLICT_AUDIT",
-            r"conflict|outdated|discrepanc|mismatch|contradict|versus|\bvs\b|inconsistent|冲突|差异|不一致|过时|对照",
+            r"conflict|outdated|discrepanc|mismatch|contradict|versus|\bvs\b|inconsistent|冲突|差异|不一致|过时|对照"
+            r"|(?:旧版?|此前|之前|过去|曾经|原先|原来).{0,100}(?:现在|如今|当前|新版|依然|仍然|还会)"
+            r"|\b(?:old|previously|formerly|used to|legacy)\b.{0,100}\b(?:now|today|current|still)\b",
             "compare documentation and source",
         ),
         (

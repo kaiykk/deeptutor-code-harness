@@ -116,7 +116,9 @@ class CachedM3(BgeM3Embedder):
             with self.db:
                 for key, vector in zip(missing, result, strict=True):
                     vectors[key] = vector
-                    self.db.execute("INSERT OR IGNORE INTO vectors VALUES(?,?)", (key, vector.tobytes()))
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO vectors VALUES(?,?)", (key, vector.tobytes())
+                    )
         return np.stack([vectors[k] for k in keys])
 
 
@@ -153,7 +155,7 @@ def graph_index(folder, split, clean, pins, embedder):
     return index
 
 
-def native(folder, clean, pins, embedder, client, price):
+def native(folder, clean, pins, embedder, client, price, *, max_rounds=1):
     return native_b0(
         clean,
         pins,
@@ -164,6 +166,7 @@ def native(folder, clean, pins, embedder, client, price):
         timeout=86400,
         home=folder / "native",
         encode=embedder.embed,
+        max_rounds=max_rounds,
     )
 
 
@@ -225,7 +228,9 @@ class AcceleratedM3(CachedM3):
             mask[i, : len(row)] = 1
         if len(rows) == 1:
             ids[1], mask[1] = ids[0], mask[0]
-        outputs = self.session.run(["sentence_embedding"], dict(input_ids=ids, attention_mask=mask))[0]
+        outputs = self.session.run(
+            ["sentence_embedding"], dict(input_ids=ids, attention_mask=mask)
+        )[0]
         return outputs / np.linalg.norm(outputs, axis=1, keepdims=True)
 
     def encode_missing(self, texts):

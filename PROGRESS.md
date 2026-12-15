@@ -1,7 +1,7 @@
 # PROGRESS.md — CodeTutor Harness 跨工具共享进度
 
 ## 当前状态
-- **当前阶段 · 2026-12-14 · codex · STAGE_3A_PENDING_REVIEW**。Gate 2 条件放行的 4 题 Dev 试跑已完成，等待 Gate 3A 独立复审。详见 [试跑报告](docs/STAGE3A_CANARY_REPORT.md) 和 [脱敏汇总](artifacts/stage3a/canary_summary.json)。不要执行下方历史关机恢复命令或再次派发付费请求。
+- **当前阶段 · 2026-12-15 · codex · STAGE_3A1_OFFLINE_PENDING_REVIEW**。已完成四题 Dev 离线修复与复核，等待 Gate 3A 独立复审。只使用 [离线复核命令](eval_suite/USAGE.md#stage-3a1-离线复核)。原 [试跑报告](docs/STAGE3A_CANARY_REPORT.md) 和 [脱敏汇总](artifacts/stage3a/canary_summary.json) 已冻结。不要执行下方历史关机恢复命令、派发付费请求或启动 3B。
 - **远端发布策略**：已启用 `scripts/publish_verified_main.py`（自动执行 `scripts/check_publish_hygiene.py --check-history` 零泄露扫描后推送至 `kaiykk/deeptutor-code-harness`）。
 - **当前活跃任务**：
   - `Stage 0` · 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
@@ -11,12 +11,28 @@
   - `Stage 2B`（`2→200` 仓断点续跑批处理 Harness + Phase 2 AST 合成器）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
   - `Stage 2C`（独立真实源 30 题黄金集 + B0–B3 评测管线 + RAGAS/DeepEval + Holdout 盲锁自进化门控）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
   - `Stage 3A` · 状态为 `LOCALLY_VERIFIED`，12 次生成、9 次评审已结算，等待复审。
+  - `Stage 3A.1` · 状态为 `LOCALLY_VERIFIED`，仅验证离线检索与模拟生成流程，真实回答质量待验证。
   - `Stage 3B` · 状态为 `BLOCKED_BY_GATE_3A`，两仓 30 题与进化尚未运行。
 - **分工模式**：Antigravity (`agy`) 负责 ADR 门控审查、Orca 阶段编排与独立复验；Codex (`codex`，`gpt-6.3-astra / xhigh`) 在隔离 Worktree 并行实现、验收后执行发版质检并自动推送 GitHub；用户在关键 Gate 拍板。
 
 ---
 
 ## 进度日志
+
+### 2026-12-15 · codex · Stage 3A.1 离线修复 · LOCALLY_VERIFIED
+
+在 `kaiykk/s3a-canary-pilot-codex` 复用 `1988edc` 的四题 Dev 索引与轨迹。B0 先前被单次生成截断，原生 CLI 已用模拟响应验证检索后回答、拒答和三轮上限。只开放当前知识库的只读检索，每轮独立预留、按当时费率结算，原单轮账本不复用到多轮。B1/B2 修正高频同名符号挤占、混合语言置信度及弱证据扩展。新增后续 Dev 的私有草稿与门控原因记录，历史 B2 草稿无法补回。未改业务提示、未降低引用或拒答门槛。
+
+| 原四题 | B1 可见证据 | B2 可见证据 | B2 路由与证据检查 |
+|---|---:|---:|---|
+| C1 | 1/1 | 1/1 | 首位命中，快搜升级深搜，过门 |
+| C2 | 0/2 | 2/2 | 深搜，第 8、14 位，过门 |
+| C3 | 0/3 | 2/3 | 冲突审计，第 13、14 位，过门，仍缺一处实现证据 |
+| C4 | 不适用 | 不适用 | 深搜，置信度为零，未过门 |
+
+- **证据口径**。历史 B1、B2 可见片段按路径与符号均为 0/6。新回放加验标注行区间，分别为 1/6、5/6。结果仅代表检索。B1 仍漏掉多跳与冲突证据，B2 的 C1 额外深搜、C2/C3 命中位置靠后。真实拒答、有效引用与得分未知。原 3B 成本与用时预测依赖 B0 单轮及短回答，需要按新协议重估。
+- **复核**。入口 `eval_suite/offline_canary.py`，回归 `tests/test_stage3a_offline.py`。私有目录 `.cache/stage3a_canary/offline-3a1/` 的 `retrieval.json` 与 `replay.json` 逐字节相同。历史回答、判词、账本、缓存及报告等 78 个文件 SHA-256 未变。测试 187 项通过，4 项因读取真实盲测数据而排除。卫生检查仅覆盖排除盲锁文件的快照，不作全量发版验收。无正式报表，未推送。
+- **预算和下一步**。本轮生成与评审均无付费派发，新增 0 USD。累计 0.014511936 USD，Stage 3 余 4.985488064 USD。下一步由独立审核方复验上述离线命令，评审 B0 多轮上限与 B2 证据缺口。继续保持盲锁，新的付费试跑与 Stage 3B 均待另行授权。
 
 ### 2026-12-14 · codex · Stage 3A 已完成试跑，待复审 · LOCALLY_VERIFIED
 

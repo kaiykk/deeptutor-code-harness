@@ -28,6 +28,25 @@ def single_turn(result):
     )
 
 
+def local_search(call, kb):
+    """Only allow a plain search of this turn's attached corpus, including DSML calls."""
+    if call.get("name") != "rag":
+        return False
+    args = call.get("arguments")
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return False
+    return (
+        isinstance(args, dict)
+        and args.get("kb_name") == kb
+        and isinstance(args.get("query"), str)
+        and bool(args["query"].strip())
+        and all(k in ("kb_name", "query") or v is None for k, v in args.items())
+    )
+
+
 def run(data):
     from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
     from deeptutor.knowledge.manager import KnowledgeBaseManager
@@ -119,10 +138,18 @@ def run(data):
 
         call_llm = AgentLoop._call_llm
         blocked = 0
+        rounds = 0
+        limit = data.get("max_rounds", 1)
 
-        async def no_followup(*args, **kwargs):
-            nonlocal blocked
+        async def bounded_turn(*args, **kwargs):
+            nonlocal blocked, rounds
+            if rounds >= limit:
+                raise RuntimeError("native turn limit reached")
+            rounds += 1
             result = await call_llm(*args, **kwargs)
+            calls = result.tool_calls
+            if rounds < limit and len(calls) <= 3 and all(local_search(c, kb) for c in calls):
+                return result
             blocked += len(result.tool_calls)
             return single_turn(result)
 
@@ -134,7 +161,7 @@ def run(data):
         with (
             redirect_stdout(output),
             patch.object(LlamaIndexPipeline, "_nodes_to_result", observe_results),
-            patch.object(AgentLoop, "_call_llm", no_followup),
+            patch.object(AgentLoop, "_call_llm", bounded_turn),
             patch.object(SessionTitleService, "_maybe_generate_session_title", skip_session_title),
         ):
             try:

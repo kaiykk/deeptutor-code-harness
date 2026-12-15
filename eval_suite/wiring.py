@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 import fcntl
 from functools import partial
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ from code_harness.executor import DeepSeekApiExecutor
 from code_harness.router import HarnessPolicy as RoutingPolicy, gate_generation, retrieve
 from code_harness.verifier import verify_citation
 from . import runner
-from .b0_deeptutor import parse_claims
+from .b0_deeptutor import NativeB0, parse_claims
 from .billing import Meter, client, micro_breaker, start_ledger
 from .datasets.validate_dataset import PINS, ROOT, Evidence, load_dev
 from .evolution.blind_lock import require_blind
@@ -53,19 +54,30 @@ def policy_for(policy):
     )
 
 
-def graph_answer(index, root, executor, baseline, req):
+def graph_answer(index, root, executor, baseline, req, *, record=None):
     if (req.repo_id, req.commit_sha) != (index.repo_id, index.commit_sha):
         raise ValueError("graph identity drift")
     policy = policy_for(req.policy)
     found = retrieve(index, root, req.query, baseline=baseline, policy=policy)
     # One paid draft per cell, even when B2 will suppress the draft for insufficient evidence.
     draft = executor.execute(req.prompt, found.evidence, hints=policy.sop_hints)
-    if not draft.answer.strip():
-        raise ValueError("missing structured answer")
+    diagnostics = dict(
+        decision="ungated",
+        model_abstained=draft.answer.strip().startswith("ABSTAIN"),
+        confidence=found.confidence,
+        route=found.route_type,
+        escalated=found.escalated,
+    )
     if baseline == "B1":
         text, citations, usage = draft.answer.strip(), draft.citations, draft.usage
     else:
-        text, citations, usage = gate_generation(index, root, found, policy, draft)
+        text, citations, usage = gate_generation(
+            index, root, found, policy, draft, diagnostics=diagnostics
+        )
+    if record is not None:
+        record(baseline, req, draft, diagnostics)
+    if not draft.answer.strip():
+        raise ValueError("missing structured answer")
     claims, malformed = [], 0
     for c in citations:
         try:
@@ -117,6 +129,29 @@ def save(path, value):
     tmp.replace(path)
 
 
+def record_dev_draft(folder, meter, baseline, req, draft, diagnostics):
+    """Private Dev audit only. Never add a rejected draft to a trace or judge context."""
+    from scripts.check_publish_hygiene import findings, local_identifiers
+
+    pin = PINS["dev"]
+    if (req.repo_id, req.commit_sha) != (pin["repo_id"], pin["commit_sha"]):
+        raise PermissionError("Dev drafts only")
+    payload = draft.model_dump(mode="json", include={"answer", "citations"})
+    redacted = any(findings(json.dumps(payload, ensure_ascii=False).encode(), local_identifiers()))
+    directory = folder / "drafts"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    save(
+        directory / (meter.operation + ".json"),
+        dict(
+            baseline=baseline,
+            query_sha256=sha256(req.query.encode()).hexdigest(),
+            diagnostics=diagnostics,
+            draft=None if redacted else payload,
+            redacted=redacted,
+        ),
+    )
+
+
 def invoke(meter, role, fn, *args, key=None, folder=None):
     """Only the four Dev canary samples are checkpointed. Never replay an ambiguous bill."""
     operation = f"{key}-{role}" if key else uuid4().hex
@@ -130,7 +165,10 @@ def invoke(meter, role, fn, *args, key=None, folder=None):
             if not row or not row["result"] or not path.exists():
                 raise RuntimeError("incomplete paid checkpoint, reconcile before continuing")
             return adapter.validate_json(path.read_bytes())
-    meter.arm(operation, role)
+    rounds = fn.max_rounds if isinstance(fn, NativeB0) else 1
+    if key and rounds > 1:
+        raise ValueError("single-generation canary cannot use multi-turn B0")
+    meter.arm(operation, role, native_rounds=rounds)
     t = perf_counter()
     try:
         value = fn(*args)
@@ -178,14 +216,19 @@ def runtime(folder, ledger_path, split, *, canary=False):
         executor = DeepSeekApiExecutor(client=meter, model=MODEL, pricing=meter)
         call = DeepSeekJSON(meter, sampling, lambda _: None, retry=False)
         judge = single_call_judge(call)
-        with native(folder, clean, pins, encoder, meter, meter.cost) as kb:
+        with native(
+            folder, clean, pins, encoder, meter, meter.cost, max_rounds=1 if canary else 3
+        ) as kb:
             encoder.indexing = False
             kb.timeout = 300
             if canary and (folder / "b0-audit.json").exists():
                 kb.audit.update(json.loads((folder / "b0-audit.json").read_text()))
             backends = {"B0": kb}
+            record = partial(record_dev_draft, folder, meter) if split == "dev" else None
             for baseline in ("B1", "B2") if canary else ("B1", "B2", "B3"):
-                backends[baseline] = partial(graph_answer, index, clean, executor, baseline)
+                backends[baseline] = partial(
+                    graph_answer, index, clean, executor, baseline, record=record
+                )
             verify = partial(verified, index, clean)
             if canary:
                 yield backends, verify, judge, meter, kb

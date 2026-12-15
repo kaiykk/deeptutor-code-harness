@@ -1,8 +1,35 @@
 # Phase 1A 评测交接
 
-2026-12-14 · codex · Stage 2C · LOCALLY_VERIFIED（离线）。真实实验仍为 PENDING_RUN。Gate 2 需由独立审核方逐题复核价值与来源。Stage 3 才接入已合并的 2A、2B 运行环境、实际费率及预算。
+2026-12-15 · codex · Stage 3A.1 · LOCALLY_VERIFIED（离线）。四题 Dev 的原始账单与结果已冻结。Gate 3A 待复审，正式实验仍为 PENDING_RUN。盲锁期间只使用本节的离线命令。
 
-## 离线复验
+## Stage 3A.1 离线复核
+
+在保留了原索引、快照、模型、历史轨迹和虚拟环境的工作树根目录执行。命令隔离环境变量，仅使用本机模型及模拟响应，无需凭据。第一条检查指定的四题，第二条使用合成样本验证原生 CLI、多轮结算、预算拦截、检索及拒答原因。
+
+```sh
+(
+  set -eu
+  umask 077
+  base="$PWD/.cache/stage3a_canary"
+  out="$base/offline-3a1"
+  mkdir -p "$out/home" "$out/tmp"
+  offline_stage3a_run() {
+    env -i PATH="$base/venv/bin:$PATH" HOME="$out/home" TMPDIR="$out/tmp" \
+      LANG=en_US.UTF-8 PYTHONPATH="$PWD" PYTHON_DOTENV_DISABLED=1 HF_HUB_OFFLINE=1 \
+      DEEPEVAL_DISABLE_DOTENV=1 DEEPEVAL_TELEMETRY_OPT_OUT=1 RAGAS_DO_NOT_TRACK=true \
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 BGE_M3_DIR="$base/m3" "$base/venv/bin/python" -B "$@"
+  }
+  offline_stage3a_run -m eval_suite.offline_canary > "$out/replay.json"
+  offline_stage3a_run -m pytest -p no:cacheprovider tests/test_stage3a_offline.py -q
+)
+```
+
+- **B0** 原试跑每题只允许一次生成，CLI 解析出工具请求后没有机会把检索结果交回模型。旧 `--canary` 保持单轮、原账本和断点。新多轮路径最多三次生成，中间每轮只允许对当前知识库执行至多三次本地 `rag` 查询。上一轮已结算且新检索有内容，才允许预留下一轮费用。末轮不提供工具，多轮模式下拦截到违规调用就报错，避免把未完成的工具计划计作回答。原试跑的费用和耗时预测只适用于旧协议。
+- **B1 / B2** 以 BM25 和向量的名次融合，按同名定义数折减符号加分，区分测试与实现。B1 仍取前三块。B2 分开核对中英文线索和语义匹配，弱证据触发扩展，历史与现状比较走冲突审计。默认最多 12 个图节点和 3 步本地工具。原有证据阈值、逐行校验、冲突双侧引用要求和业务提示保持不变。
+- **解读** `prior_path_symbol_hits` 只能在历史片段核对路径与符号。`current_span_symbol_hits` 还要求目标符号出现在实际可见片段与标注行区间的交集内。标注只用于检索后的核验。位置从 1 起算，缺失记 null。C4 无黄金节点。B2 的 `evidence_gate` 只表示检索证据是否过门，不能推断模型最终回答、引用有效性、拒答率或得分。
+- **诊断** 未来获授权的 Dev 生成在私有缓存 `drafts/` 单独保存模型拒答标记、门控原因及通过隐私检查的可见草稿，命中隐私检查的草稿仅保留诊断。拒绝的正文不进入评委或报告。旧 B2 没有保存门控前草稿，无法事后复原。
+
+## Stage 2C 离线复验（含盲测数据校验，Stage 3A 期间禁止执行）
 
 ```sh
 python3 eval_suite/datasets/validate_dataset.py

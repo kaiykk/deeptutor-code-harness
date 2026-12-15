@@ -114,10 +114,14 @@ def stage_snapshot(root, files, raw):
 
 
 class NativeB0:
-    def __init__(self, home, url, sampling, price, timeout, python):
+    def __init__(self, home, url, sampling, price, timeout, python, max_rounds=1):
+        if type(max_rounds) is not int or not 1 <= max_rounds <= 3:
+            raise ValueError("invalid native round limit")
+        self.max_rounds = max_rounds
         self.home, self.url, self.sampling = home, url, sampling
         self.price, self.timeout, self.python = price, timeout, python
         self.meter = []
+        self.costs = []
         self.audit = dict(
             timeouts=0,
             truncated_seeds=0,
@@ -186,8 +190,12 @@ class NativeB0:
         self.meter.clear()
         (self.home / "retrieved").unlink(missing_ok=True)
         start = monotonic()
-        result = self._invoke("chat", prompt=request.prompt)
+        self.costs.clear()
+        result = self._invoke("chat", prompt=request.prompt, max_rounds=self.max_rounds)
         elapsed = (monotonic() - start) * 1000
+        self.audit["blocked_tool_calls"] += result.get("blocked_tool_calls", 0)
+        if self.max_rounds > 1 and result.get("blocked_tool_calls"):
+            raise RuntimeError("native tool request blocked, incomplete turn")
         text, tools = parse_events(result["events"])
         if not self.meter or any(
             type(u.prompt_tokens) is not int or type(u.completion_tokens) is not int
@@ -198,11 +206,10 @@ class NativeB0:
             step="native_chat",
             prompt_tokens=sum(u.prompt_tokens for u in self.meter),
             completion_tokens=sum(u.completion_tokens for u in self.meter),
-            cost_usd=sum(self.price(u) for u in self.meter),
+            cost_usd=sum(self.costs),
             latency_ms=elapsed,
         )
         self.audit["tool_calls"] += len(tools)
-        self.audit["blocked_tool_calls"] += result.get("blocked_tool_calls", 0)
         self.audit["retrieval_calls"] += len(result["hits"])
         retrieved = []
         for i, hits in enumerate(result["hits"]):
@@ -244,6 +251,7 @@ def native_b0(
     python=sys.executable,
     home=None,
     encode=None,
+    max_rounds=1,
 ):
     """Serve only provider transport. CLI processes receive no credentials or shared home."""
     from scripts.stage0_embedding import load
@@ -277,8 +285,11 @@ def native_b0(
                 self.end_headers()
                 self.wfile.write(json.dumps({"data": data}).encode())
             elif self.path == "/v1/chat/completions":
-                if not (backend.home / "retrieved").is_file():
+                marker = backend.home / "retrieved"
+                if not marker.is_file() or len(backend.meter) >= backend.max_rounds:
                     raise RuntimeError("refuse ungrounded native dispatch")
+                # A retry or a UI request cannot reuse an earlier search result.
+                marker.unlink()
                 streaming = body.get("stream", False)
                 if streaming:
                     body["stream_options"] = {"include_usage": True}
@@ -305,6 +316,8 @@ def native_b0(
                     .replace(str(raw) + "/", "")
                     .replace(str(backend.home), "<KB>")
                 )
+                if backend.meter:
+                    client.after_retrieval()
                 result = client.chat.completions.create(**(options | sampling.options()))
                 self.send_response(200)
                 self.send_header(
@@ -314,6 +327,8 @@ def native_b0(
                 for frame in result if streaming else [result]:
                     if frame.usage:
                         backend.meter.append(frame.usage)
+                        # Price each turn at its own timestamp, even across tariff changes.
+                        backend.costs.append(backend.price(frame.usage))
                     if any(c.finish_reason == "length" for c in frame.choices):
                         backend.audit["truncated_generations"] += 1
                     text = frame.model_dump_json()
@@ -343,6 +358,7 @@ def native_b0(
             price,
             timeout,
             python,
+            max_rounds,
         )
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()

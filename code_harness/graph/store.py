@@ -69,7 +69,9 @@ class SparseIndex(BaseModel):
         total = len(self.lengths)
         avg = sum(self.lengths) / total or 1
         scores = [0.0] * total
-        for word in set(terms(query)):
+        # Floating-point addition order must not turn tied ranks into different
+        # retrieval orders under a different process hash seed.
+        for word in dict.fromkeys(terms(query)):
             hits = self.postings.get(word, ())
             idf = math.log(1 + (total - len(hits) + 0.5) / (len(hits) + 0.5))
             for i, frequency in hits:
@@ -84,6 +86,31 @@ class Hit(BaseModel):
     bm25: float
     cosine: float
     exact: bool
+    unique: bool = False
+
+
+def is_test_path(path):
+    return bool(
+        re.search(
+            r"(?:^|/)(?:__tests__|tests?|fixtures|mocks)/|(?:^|/)test_|[._-](?:spec|test)\.",
+            path,
+            re.I,
+        )
+    )
+
+
+def asks_for_tests(query):
+    return bool(re.search(r"\b(?:tests?|fixtures?|mocks?|specs?)\b|测试|用例|测试桩", query, re.I))
+
+
+def _rank_score(scores):
+    """Normalized reciprocal rank. Equal scores tie. Absent terms cast no vote."""
+    import numpy as np
+
+    scores = np.asarray(scores)
+    ordered = np.sort(-scores)
+    ranks = np.searchsorted(ordered, -scores)
+    return np.where(scores > 0, 11 / (11 + ranks), 0.0)
 
 
 def _encode(embedder, texts):
@@ -107,6 +134,12 @@ class GraphIndex:
         self.sparse = sparse
         self.vectors = vectors
         self.embedder = embedder
+        self.definitions = Counter(
+            n.symbol.lower()
+            for k, n in graph.nodes.items()
+            if graph.kinds[k] not in {"File", "Module"}
+        )
+        self.test_paths = {path for path in graph.pins if is_test_path(path)}
         self.adjacent = defaultdict(list)
         for edge in graph.edges:
             self.adjacent[edge.source_id].append((edge.target_id, edge))
@@ -118,20 +151,40 @@ class GraphIndex:
             return []
         dense = self.vectors @ _encode(self.embedder, [query])[0]
         sparse = self.sparse.bm25(query)
-        maximum = max(sparse) or 1
+        # Raw BM25 maxima and cosines have incomparable distributions. Fuse ranks
+        # and discount names with many definitions instead of granting a full point
+        # for every homonym. Preserve direct lookups even in small repositories.
+        fusion = _rank_score(dense) + _rank_score(sparse)
         names = {s.lower() for s in re.findall(r"[a-zA-Z_$][\w$]*", query, flags=re.ASCII)}
+        testing = asks_for_tests(query)
         ranked = []
         for i, chunk in enumerate(self.sparse.chunks):
             node = self.graph.nodes[chunk.node_id]
-            match = exact and node.symbol.lower() in names and node.start_line == chunk.start_line
-            score = 0.55 * sparse[i] / maximum + 0.45 * float(dense[i]) + int(match)
-            ranked.append((score, i, match))
+            name = node.symbol.lower()
+            match = (
+                exact
+                and name in names
+                and node.start_line == chunk.start_line
+                and self.graph.kinds[chunk.node_id] not in {"File", "Module"}
+            )
+            count = self.definitions[name] if match else 0
+            score = float(fusion[i]) + (1 / count if count else 0)
+            if not testing and node.file_path in self.test_paths:
+                score *= 0.5
+            ranked.append((score, i, match, count == 1))
         hits = []
-        for score, i, match in sorted(ranked, key=lambda t: -t[0])[:k]:
+        for score, i, match, unique in sorted(ranked, key=lambda t: -t[0])[:k]:
             chunk = self.sparse.chunks[i]
             node = self.graph.nodes[chunk.node_id].model_copy(update=chunk.model_dump())
             hits.append(
-                Hit(node=node, score=score, bm25=sparse[i], cosine=float(dense[i]), exact=match)
+                Hit(
+                    node=node,
+                    score=score,
+                    bm25=sparse[i],
+                    cosine=float(dense[i]),
+                    exact=match,
+                    unique=unique,
+                )
             )
         return hits
 
@@ -236,7 +289,7 @@ def build_index(
         # Long repositories can save substantial ONNX padding. Restore posting order.
         order = sorted(range(len(pending)), key=lambda i: length_key(pending[i]))
         for offset in range(0, len(order), 8):
-            batches.append(_encode(embedder, [pending[i] for i in order[offset:offset + 8]]))
+            batches.append(_encode(embedder, [pending[i] for i in order[offset : offset + 8]]))
     elif pending:
         batches.append(_encode(embedder, pending))
     vectors = np.concatenate(batches) if batches else np.empty((0, 0), dtype=np.float32)

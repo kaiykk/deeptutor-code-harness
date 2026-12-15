@@ -27,10 +27,12 @@ __all__ = [
 
 
 def sufficient(found, policy):
-    return bool(found.evidence and found.confidence > 0 and found.confidence >= policy.evidence_threshold)
+    return bool(
+        found.evidence and found.confidence > 0 and found.confidence >= policy.evidence_threshold
+    )
 
 
-def gate_generation(index, repo_root, found, policy, generated):
+def gate_generation(index, repo_root, found, policy, generated, *, diagnostics=None):
     """Validate a draft against the exact retrieved scope, including the abstention gate."""
     usage = []
     ranges = ", ".join(dict.fromkeys(e.file_path for e in found.evidence))
@@ -39,6 +41,8 @@ def gate_generation(index, repo_root, found, policy, generated):
     )
     answer = abstain
     citations = []
+    decision = "insufficient_evidence"
+    invalid = 0
     if generated is not None:
         usage.extend(generated.usage)
     if generated is not None and sufficient(found, policy):
@@ -65,15 +69,26 @@ def gate_generation(index, repo_root, found, policy, generated):
             invalid += 1
         conflict = found.route_type == "CONFLICT_AUDIT"
         both = {Path(c.file_path).suffix.lower() in DOCS for c in citations} == {True, False}
-        if citations and not invalid and generated.answer.strip() and (not conflict or both):
-            answer = generated.answer.strip()
+        if invalid:
+            decision = "invalid_citation"
+        elif not generated.answer.strip():
+            decision = "empty_draft"
+        elif not citations:
+            decision = "missing_citations"
+        elif conflict and not both:
+            decision = "missing_conflict_side"
         else:
+            decision = "accepted"
+            answer = generated.answer.strip()
+        if decision != "accepted":
             # A mixed answer cannot be safely split into supported claims.
             citations = []
-            answer = abstain + f". Citation gate rejected answer ({invalid} invalid)."
-        usage.append(measured(f"verify invalid={invalid}", start))
+            answer = abstain + f". Citation gate: {decision}."
+        usage.append(measured(f"verify decision={decision} invalid={invalid}", start))
     else:
         usage.append(measured("abstain:insufficient_evidence", perf_counter()))
+    if diagnostics is not None:
+        diagnostics.update(decision=decision, invalid_citations=invalid)
     return answer, citations, usage
 
 
@@ -98,7 +113,9 @@ def run_query(
     generated = None
     if sufficient(found, policy):
         generated = executor.execute(query, found.evidence, hints=policy.sop_hints)
-    answer, citations, generation_usage = gate_generation(index, repo_root, found, policy, generated)
+    answer, citations, generation_usage = gate_generation(
+        index, repo_root, found, policy, generated
+    )
     usage.extend(generation_usage)
     categories = {
         "FAST_SINGLE_HOP": "C1",

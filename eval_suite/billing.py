@@ -75,15 +75,35 @@ class Meter:
         self.pricing = None
         self.reply = None
 
-    def arm(self, operation, role):
-        if role not in ("answer", "judge"):
+    def arm(self, operation, role, *, native_rounds=1):
+        if role not in ("answer", "judge") or (role != "answer" and native_rounds != 1):
             raise ValueError("invalid role")
+        if type(native_rounds) is not int or not 1 <= native_rounds <= 3:
+            raise ValueError("invalid native round limit")
         with self.lock:
             if self.slot or self.guard.halted.is_set():
                 raise RuntimeError("outstanding or halted request")
             self.record = None
             self.reply = None
             self.slot = (operation, role)
+            self.operation = operation
+            self.limit = native_rounds
+            self.round = 1
+
+    def after_retrieval(self):
+        """Open one more B0 slot only after a settled turn and a fresh native KB hit."""
+        with self.lock:
+            if (
+                self.slot
+                or self.guard.halted.is_set()
+                or not self.record
+                or self.record["role"] != "answer"
+                or self.round >= self.limit
+            ):
+                raise RuntimeError("no native follow-up slot")
+            self.round += 1
+            self.slot = (f"{self.operation}-round-{self.round}", "answer")
+            self.record = self.reply = None
 
     def cost(self, usage):
         return self.pricing.cost(usage)
@@ -106,8 +126,13 @@ class Meter:
             seed=42,
             extra_body={"thinking": {"type": "disabled"}},
         )
-        if options.get("tools"):
-            # Single generation: no follow-up turn or side effect is authorized.
+        if self.limit > 1:
+            tools = [t for t in options.pop("tools", []) if t["function"]["name"] == "rag"]
+            options.pop("tool_choice", None)
+            options.pop("parallel_tool_calls", None)
+            if self.round < self.limit and tools:
+                options.update(tools=tools, tool_choice="auto")
+        elif options.get("tools"):
             options["tool_choice"] = "none"
         if any(findings(json.dumps(options, ensure_ascii=False).encode(), local_identifiers())):
             raise ValueError("private material in provider payload")
