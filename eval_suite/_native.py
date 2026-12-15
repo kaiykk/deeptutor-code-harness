@@ -68,8 +68,8 @@ def run(data):
         )
     )
     embedding = EmbeddingConfig(
-        model="BAAI/bge-m3",
-        dim=1024,
+        model=data["embedding_model"],
+        dim=data["embedding_dim"],
         api_key="",
         provider_mode="local",
         base_url=url,

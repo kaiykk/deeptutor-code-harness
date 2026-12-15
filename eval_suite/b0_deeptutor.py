@@ -18,6 +18,7 @@ from threading import Thread
 from time import monotonic
 
 from code_harness.contracts import Usage
+from code_harness.embeddings import LocalMultilingualEmbedder
 from .datasets.validate_dataset import Evidence, ROOT
 from .runner import Answer
 
@@ -114,9 +115,10 @@ def stage_snapshot(root, files, raw):
 
 
 class NativeB0:
-    def __init__(self, home, url, sampling, price, timeout, python, max_rounds=1):
+    def __init__(self, home, url, sampling, price, timeout, python, max_rounds=1, *, embedder=None):
         if type(max_rounds) is not int or not 1 <= max_rounds <= 3:
             raise ValueError("invalid native round limit")
+        self.embedder = embedder or LocalMultilingualEmbedder()
         self.max_rounds = max_rounds
         self.home, self.url, self.sampling = home, url, sampling
         self.price, self.timeout, self.python = price, timeout, python
@@ -134,7 +136,13 @@ class NativeB0:
 
     def _invoke(self, operation, **kwargs):
         payload = dict(
-            operation=operation, url=self.url, kb="phase1a", model=self.sampling.model, **kwargs
+            operation=operation,
+            url=self.url,
+            kb="phase1a",
+            model=self.sampling.model,
+            embedding_model=self.embedder.model_id,
+            embedding_dim=self.embedder.dim,
+            **kwargs,
         )
         env = dict(
             PATH=os.environ["PATH"],
@@ -250,18 +258,17 @@ def native_b0(
     timeout=1800,
     python=sys.executable,
     home=None,
-    encode=None,
+    embedder=None,
     max_rounds=1,
 ):
     """Serve only provider transport. CLI processes receive no credentials or shared home."""
-    from scripts.stage0_embedding import load
 
     if str(client.base_url).rstrip("/") not in {
         "https://api.deepseek.com",
         "https://api.deepseek.com/v1",
     }:
         raise ValueError("unexpected B0 provider")
-    encode = encode or load("BAAI/bge-m3", onnx_dir)
+    embedder = embedder or LocalMultilingualEmbedder(onnx_dir)
 
     class Transport(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -278,7 +285,7 @@ def native_b0(
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/v1/embeddings":
                 inputs = body["input"]
-                vectors = encode([inputs] if isinstance(inputs, str) else inputs)
+                vectors = embedder.embed([inputs] if isinstance(inputs, str) else inputs)
                 data = [{"embedding": v.tolist(), "index": i} for i, v in enumerate(vectors)]
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -359,6 +366,7 @@ def native_b0(
             timeout,
             python,
             max_rounds,
+            embedder=embedder,
         )
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -371,7 +379,7 @@ def native_b0(
                 if not all(supported_path(name) for name in files):
                     raise ValueError("unsafe snapshot")
                 marker = backend.home / "ingested.json"
-                digest = sha256()
+                digest = sha256(f"{embedder.model_id}:{embedder.dim}\0".encode())
                 for name in files:
                     source = snapshot / name
                     if (

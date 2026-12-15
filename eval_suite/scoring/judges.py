@@ -75,10 +75,9 @@ class DeepSeekJSON:
 
 
 def build_judge(call: DeepSeekJSON, onnx_dir):
-    from scripts.stage0_embedding import load
+    from code_harness.embeddings import LocalMultilingualEmbedder
 
-    encode = load("BAAI/bge-m3", onnx_dir)
-    return wrap_metrics(call, encode)
+    return wrap_metrics(call, LocalMultilingualEmbedder(onnx_dir).embed)
 
 
 def wrap_metrics(call, encode):

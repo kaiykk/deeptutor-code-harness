@@ -25,10 +25,22 @@ OFF_PEAK = Pricing(
     input_per_million="0.15", cached_input_per_million="0.003", output_per_million="0.60"
 )
 OUTPUT_LIMIT = 4096
-# Reserve the whole context at cache-miss peak rates, plus capped output. No tokenizer estimate.
-RESERVE = float(
-    (1_048_576 * PEAK.input_per_million + OUTPUT_LIMIT * PEAK.output_per_million) / 1_000_000
-)
+CANARY_CAP = 0.25
+# The full 1M-token reservation exceeds the entire four-question budget.
+# Bound the complete UTF-8 request before dispatch, with 4x headroom for
+# provider framing. Never truncate a request to make it fit.
+CANARY_BYTES = 128 * 1024
+CANARY_INPUT = 4 * CANARY_BYTES
+
+
+def peak_reserve(prompt_limit):
+    return float(
+        (prompt_limit * PEAK.input_per_million + OUTPUT_LIMIT * PEAK.output_per_million) / 1_000_000
+    )
+
+
+RESERVE = peak_reserve(1_048_576)
+CANARY_RESERVE = peak_reserve(CANARY_INPUT)
 ENDPOINT = "https://api.deepseek.com"
 
 
@@ -63,7 +75,8 @@ class Meter:
 
     base_url = ENDPOINT
 
-    def __init__(self, ledger, repo_id, provider):
+    def __init__(self, ledger, repo_id, provider, *, canary=False):
+        self.canary = canary
         self.guard = BudgetGuard(ledger)
         self.repo_id = repo_id
         self.provider = provider
@@ -134,10 +147,14 @@ class Meter:
                 options.update(tools=tools, tool_choice="auto")
         elif options.get("tools"):
             options["tool_choice"] = "none"
-        if any(findings(json.dumps(options, ensure_ascii=False).encode(), local_identifiers())):
+        payload = json.dumps(options, ensure_ascii=False).encode()
+        if self.canary and len(payload) > CANARY_BYTES:
+            raise ValueError("canary request too large")
+        if any(findings(payload, local_identifiers())):
             raise ValueError("private material in provider payload")
         try:
-            prior = self.guard.reserve(self.repo_id, operation, RESERVE)
+            reserve = CANARY_RESERVE if self.canary else RESERVE
+            prior = self.guard.reserve(self.repo_id, operation, reserve)
         except (GlobalBudgetExceeded, RepoBudgetExceeded):
             self.guard.halted.set()
             self.guard.ledger.stop("BUDGET_EXCEEDED")
@@ -174,7 +191,7 @@ class Meter:
                 or not prompt
                 or not completion
                 or completion > OUTPUT_LIMIT
-                or prompt > 1_048_576
+                or prompt > (CANARY_INPUT if self.canary else 1_048_576)
             ):
                 raise ValueError("invalid usage")
             self.pricing = tariff(result.created)
@@ -205,7 +222,7 @@ def micro_breaker(folder, provider):
     path = folder / "micro.sqlite"
     start_ledger(path, 0.0001)
     with closing(Ledger(path)) as ledger:
-        meter = Meter(ledger, PINS["dev"]["repo_id"], provider)
+        meter = Meter(ledger, PINS["dev"]["repo_id"], provider, canary=True)
         meter.arm("micro", "answer")
         try:
             meter.create(
@@ -218,7 +235,9 @@ def micro_breaker(folder, provider):
     with closing(Ledger(path, readonly=True)) as db:
         row = db.db.execute("SELECT cap, used, stop_reason FROM run").fetchone()
         charges = db.db.execute("SELECT count(*) FROM charges").fetchone()[0]
-        proof = dict(row) | dict(reserve=RESERVE, dispatched=meter.dispatched, charges=charges)
+        proof = dict(row) | dict(
+            reserve=CANARY_RESERVE, dispatched=meter.dispatched, charges=charges
+        )
     if proof["stop_reason"] != "BUDGET_EXCEEDED" or proof["used"] or charges or meter.dispatched:
         raise RuntimeError("micro-breaker did not persist")
     (folder / "micro.json").write_text(json.dumps(proof))

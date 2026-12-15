@@ -21,11 +21,20 @@ from code_harness.router import HarnessPolicy as RoutingPolicy, gate_generation,
 from code_harness.verifier import verify_citation
 from . import runner
 from .b0_deeptutor import NativeB0, parse_claims
-from .billing import Meter, client, micro_breaker, start_ledger
+from .billing import CANARY_CAP, CANARY_RESERVE, Meter, client, micro_breaker, start_ledger
 from .datasets.validate_dataset import PINS, ROOT, Evidence, load_dev
 from .evolution.blind_lock import require_blind
 from .evolution.proposer import HarnessPolicy
-from .indexing import CANARY, MODEL, CachedM3, graph_index, native, prepare_canary, prepare_tree
+from .indexing import (
+    CANARY,
+    LEGACY,
+    MODEL,
+    CachedMiniLM,
+    graph_index,
+    native,
+    prepare_canary,
+    prepare_tree,
+)
 from .scoring.judges import DeepSeekJSON, Judgment, Sampling, single_call_judge
 
 IDS = tuple(f"df-c{i}-001" for i in range(1, 5))
@@ -166,8 +175,6 @@ def invoke(meter, role, fn, *args, key=None, folder=None):
                 raise RuntimeError("incomplete paid checkpoint, reconcile before continuing")
             return adapter.validate_json(path.read_bytes())
     rounds = fn.max_rounds if isinstance(fn, NativeB0) else 1
-    if key and rounds > 1:
-        raise ValueError("single-generation canary cannot use multi-turn B0")
     meter.arm(operation, role, native_rounds=rounds)
     t = perf_counter()
     try:
@@ -209,16 +216,14 @@ def runtime(folder, ledger_path, split, *, canary=False):
         require_blind()
     clean, pins = prepare_tree(split, folder)
     sampling = Sampling(model=MODEL)
-    encoder = CachedM3(folder)
+    encoder = CachedMiniLM(folder)
     with closing(encoder.db), closing(Ledger(ledger_path)) as ledger, client() as provider:
-        meter = Meter(ledger, PINS[split]["repo_id"], provider)
+        meter = Meter(ledger, PINS[split]["repo_id"], provider, canary=canary)
         index = graph_index(folder, split, clean, pins, encoder)
         executor = DeepSeekApiExecutor(client=meter, model=MODEL, pricing=meter)
         call = DeepSeekJSON(meter, sampling, lambda _: None, retry=False)
         judge = single_call_judge(call)
-        with native(
-            folder, clean, pins, encoder, meter, meter.cost, max_rounds=1 if canary else 3
-        ) as kb:
+        with native(folder, clean, pins, encoder, meter, meter.cost, max_rounds=3) as kb:
             encoder.indexing = False
             kb.timeout = 300
             if canary and (folder / "b0-audit.json").exists():
@@ -258,6 +263,21 @@ def run_canary():
         _run_canary()
 
 
+def legacy_spend():
+    with closing(Ledger(LEGACY / "ledger.sqlite", readonly=True)) as db:
+        used, stop = db.db.execute("SELECT used, stop_reason FROM run").fetchone()
+        rows = list(db.db.execute("SELECT actual FROM charges"))
+    if (
+        stop
+        or len(rows) != 21
+        or used != 0.014511936
+        or any(r[0] is None for r in rows)
+        or sum(Decimal(str(r[0])) for r in rows) != Decimal(str(used))
+    ):
+        raise ValueError("unreconciled initial canary")
+    return Decimal(str(used))
+
+
 def _run_canary():
     items = canary_items()
     ledger_path = CANARY / "ledger.sqlite"
@@ -265,18 +285,23 @@ def _run_canary():
     if (
         proof["stop_reason"] != "BUDGET_EXCEEDED"
         or proof["cap"] != 0.0001
+        or proof["reserve"] != CANARY_RESERVE
         or proof["used"]
         or proof["charges"]
         or proof["dispatched"]
     ):
         raise RuntimeError("micro-breaker required")
+    if legacy_spend() + Decimal(str(CANARY_CAP)) > 5:
+        raise RuntimeError("insufficient Stage 3 budget")
     if not ledger_path.exists():
-        start_ledger(ledger_path, 0.5)
+        start_ledger(ledger_path, CANARY_CAP)
     with closing(Ledger(ledger_path, readonly=True)) as db:
         row = db.db.execute("SELECT cap,stop_reason FROM run").fetchone()
-        if row["cap"] != 0.5 or row["stop_reason"]:
+        if row["cap"] != CANARY_CAP or row["stop_reason"]:
             raise RuntimeError("canary budget unavailable")
     with runtime(CANARY, ledger_path, "dev", canary=True) as (backends, verify, judge, meter, kb):
+        if kb.audit["loaded"] != 4168 or kb.audit["skipped"] or kb.audit["bm25_fallback"]:
+            raise RuntimeError("B0 canary corpus or hybrid retrieval drift")
         for baseline in BASELINES:
             for q in items:
                 key = f"{baseline}-{q.id}"
@@ -318,11 +343,11 @@ def _run_canary():
 
 def run_full(cap):
     # A separate command after Gate 3A only. All spawned gates debit this same balance.
-    with closing(Ledger(CANARY / "ledger.sqlite", readonly=True)) as db:
-        used, stop = db.db.execute("SELECT used, stop_reason FROM run").fetchone()
-        count = db.db.execute("SELECT COUNT(*) FROM charges WHERE actual IS NOT NULL").fetchone()[0]
-    if stop or count != 21 or Decimal(str(cap)) + Decimal(str(used)) > Decimal(5):
-        raise ValueError("incomplete canary or cap above remaining Stage 3 budget")
+    from .canary_summary import summarize
+
+    remaining = summarize(CANARY)["remaining_usd"]
+    if Decimal(str(cap)) > Decimal(str(remaining)):
+        raise ValueError("cap above remaining Stage 3 budget")
     start_ledger(FULL / "ledger.sqlite", cap, full=True)
     return runner.run_suite(Factory(FULL), "phase1a", directory=ROOT / "reports")
 
@@ -334,19 +359,16 @@ def main():
     mode.add_argument("--prepare-canary", action="store_true")
     mode.add_argument("--canary", action="store_true")
     mode.add_argument("--stage3b-approved", action="store_true")
-    parser.add_argument("--coreml", action="store_true")
     parser.add_argument("--max-cost-usd", type=float)
     args = parser.parse_args()
     if args.stage3b_approved != (args.max_cost_usd is not None):
         parser.error("only approved Stage 3B requires --max-cost-usd")
-    if args.coreml and not args.prepare_canary:
-        parser.error("--coreml requires --prepare-canary")
     os.umask(0o077)
     if args.micro:
-        with client() as provider:
-            print(micro_breaker(CANARY, provider))
+        # No credentials or transport required to prove a pre-dispatch denial.
+        print(micro_breaker(CANARY, None))
     elif args.prepare_canary:
-        prepare_canary(coreml=args.coreml)
+        prepare_canary()
     elif args.canary:
         run_canary()
     else:

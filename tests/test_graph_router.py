@@ -212,8 +212,8 @@ def test_cache_and_isolation(index, repo, tmp_path):
         assert {n.file_path for n in second.graph.nodes.values()} == {"alt.py"}
         assert "launch" not in second.sparse.postings
         # Fallback also stores a contiguous lexical chunk of this file.
-        assert len(second.vectors) == 1 + int(second.graph.parse_degraded["alt.py"])
-        assert len(second.vectors) == len(second.sparse.chunks)
+        assert len(second.sparse.chunks) == 1 + int(second.graph.parse_degraded["alt.py"])
+        assert len(second.vectors) == 1 and second.dense_ids.tolist() == [0]
         assert all(
             second.graph.nodes[c.node_id].file_path == "alt.py" for c in second.sparse.chunks
         )
@@ -594,3 +594,66 @@ def test_query_api(monkeypatch, tmp_path):
     assert response.headers["X-CodeTutor-Evaluation"] == "PENDING_RUN"
     assert response.json()["citations"]
     SCHEMA.validate(response.json())
+
+
+def test_sparse_only_slots_and_dense_scatter(tmp_path):
+    import numpy as np
+
+    files = {
+        "settings.yaml": "retry_limit: 4\n",
+        "tests/test_widget.py": "def fake_widget(): return 42\n",
+        "worker.py": "def real_widget(): return 7\n",
+        "window.py": "".join(f"# marker{i}\n" for i in range(1, 82)),
+    }
+    root = populate(tmp_path / "source", files)
+    idx = build_index(root, REPO, SHA, tmp_path / "idx", embedder=HashEmbedder(), length_key=len)
+    ids = set(idx.dense_ids.tolist())
+    assert idx.vectors.shape == (len(ids), 256)
+    assert len(ids) < len(idx.sparse.chunks)
+    windows = {}
+    for i, c in enumerate(idx.sparse.chunks):
+        node = idx.graph.nodes[c.node_id]
+        if node.file_path == "window.py":
+            windows[c.start_line] = i in ids
+        if idx.graph.kinds[c.node_id] == "ConfigKey" or node.file_path.startswith("tests/"):
+            assert i not in ids
+    assert windows == {1: True, 41: False, 81: True}
+    for query in ("fake_widget", "retry_limit"):
+        hit = idx.search(query)[0]
+        assert hit.exact and hit.bm25 > 0 and hit.cosine == 0.0
+    assert idx.search("real_widget")[0].cosine > 0
+    original = idx.dense_ids.copy()
+    for invalid in (original[:-1], original[::-1], original.astype(float), original + 100):
+        np.save(idx.folder / "dense_ids.npy", invalid)
+        with pytest.raises(ValueError, match="Incomplete"):
+            load_index(tmp_path / "idx", REPO, SHA, embedder=HashEmbedder())
+
+
+def test_all_sparse_and_wrong_metadata(tmp_path):
+    class NoEncoder(HashEmbedder):
+        def embed(self, texts):
+            pytest.fail("no vectors expected")
+
+    root = populate(tmp_path / "source", {"test_x.py": "def probe(): return True\n"})
+    idx = build_index(root, REPO, SHA, tmp_path / "idx", embedder=NoEncoder())
+    assert idx.vectors.shape == (0, 256)
+    assert idx.search("probe")[0].exact
+    path = idx.folder / "meta.json"
+    meta = json.loads(path.read_text())
+    assert meta["version"] == 2 and meta["dim"] == 256
+    for change in (dict(version=1), dict(dim=384), dict(model="other")):
+        path.write_text(json.dumps(meta | change))
+        with pytest.raises(ValueError, match="mismatch"):
+            load_index(tmp_path / "idx", REPO, SHA, embedder=NoEncoder())
+
+
+def test_multilingual_default_local_only(tmp_path, monkeypatch):
+    from code_harness.embeddings import LocalMultilingualEmbedder
+    from scripts import stage0_embedding
+
+    monkeypatch.setenv("LOCAL_EMBEDDING_DIR", str(tmp_path))
+    monkeypatch.setattr(stage0_embedding, "prepare", lambda _: pytest.fail("unexpected download"))
+    encoder = LocalMultilingualEmbedder()
+    assert encoder.model_dir == tmp_path and encoder.dim == 384
+    with pytest.raises(RuntimeError, match="LOCAL_EMBEDDING_DIR"):
+        encoder.embed(["查询"])

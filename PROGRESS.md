@@ -1,7 +1,7 @@
 # PROGRESS.md — CodeTutor Harness 跨工具共享进度
 
 ## 当前状态
-- **当前阶段 · 2026-12-15 · codex · STAGE_3A1_OFFLINE_PENDING_REVIEW**。已完成四题 Dev 离线修复与复核，等待 Gate 3A 独立复审。只使用 [离线复核命令](eval_suite/USAGE.md#stage-3a1-离线复核)。原 [试跑报告](docs/STAGE3A_CANARY_REPORT.md) 和 [脱敏汇总](artifacts/stage3a/canary_summary.json) 已冻结。不要执行下方历史关机恢复命令、派发付费请求或启动 3B。
+- 2026-12-15 · codex · Stage 3A.2 · IN_PROGRESS · `kaiykk/s3a-canary-pilot-codex`。本轮授权仅限切换轻量模型、两套冷建与四题 Dev 在线复核，独立上限 0.25 USD，3B 仍锁定。
 - **远端发布策略**：已启用 `scripts/publish_verified_main.py`（自动执行 `scripts/check_publish_hygiene.py --check-history` 零泄露扫描后推送至 `kaiykk/deeptutor-code-harness`）。
 - **当前活跃任务**：
   - `Stage 0` · 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
@@ -18,6 +18,10 @@
 ---
 
 ## 进度日志
+
+### 2026-12-15 · codex · Stage 3A.2 离线工程 · LOCALLY_VERIFIED
+- 已核对 MiniLM 固定版本与 5 份运行时文件，独立基准见 [ADR-003 第 7 节](docs/adr/ADR-003-llm-local-embedding-and-eval-compat.md)。完成纯 CPU 接线、图索引 v2、B0 动态维度、独立账本与多轮汇总，删除加速补丁。微额试验零派发、零费用。按 [离线复核命令](eval_suite/USAGE.md) 跑过 192 项，4 项会加载盲测数据，已排除。旧账本 21 笔合计 0.014511936 USD。
+- 后续节点按顺序核对两套冷建、受控确认四题、独立复审 Gate 3A。新缓存仅在 `.cache/stage3a_v2/`。保留旧目录，以下历史命令不可用于新索引。
 
 ### 2026-12-15 · codex · Stage 3A.1 离线修复 · LOCALLY_VERIFIED
 

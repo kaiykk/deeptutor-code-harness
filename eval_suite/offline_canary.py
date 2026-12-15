@@ -2,11 +2,10 @@
 
 import json
 
-from code_harness.embeddings import BgeM3Embedder
 from code_harness.graph import load_index
 from code_harness.graph.files import read_source
 from code_harness.router import retrieve, sufficient
-from .indexing import CANARY
+from .indexing import CANARY, LEGACY
 from .wiring import HarnessPolicy, canary_items, policy_for
 
 
@@ -66,12 +65,10 @@ def inspect_canary():
     first = questions[0]
     pin = json.loads((CANARY / "filter.json").read_text())
     root = CANARY / "snapshot"
-    model = CANARY / "m3"
     index = load_index(
         CANARY / "index",
         first.repo_id,
         first.commit_sha,
-        embedder=BgeM3Embedder(model if model.is_dir() else None),
     )
     if (
         (pin["repo_id"], pin["commit_sha"]) != (index.repo_id, index.commit_sha)
@@ -83,7 +80,7 @@ def inspect_canary():
     rows = []
     for q in questions:
         for b in ("B1", "B2"):
-            trace = json.loads((CANARY / f"{b}-{q.id}-trace.json").read_text())
+            trace = json.loads((LEGACY / f"{b}-{q.id}-trace.json").read_text())
             if (
                 trace["baseline"],
                 trace["repo_id"],
@@ -92,7 +89,7 @@ def inspect_canary():
                 trace["query"],
             ) != (b, q.repo_id, q.commit_sha, q.id, q.query):
                 raise ValueError("historical trace identity drift")
-            previous = json.loads((CANARY / f"{b}-{q.id}-answer.json").read_text())
+            previous = json.loads((LEGACY / f"{b}-{q.id}-answer.json").read_text())
             rows.append(inspect_cell(index, root, q, b, previous, policy))
     return dict(mode="offline_retrieval_only", commit_sha=index.commit_sha, rows=rows)
 

@@ -31,9 +31,9 @@ def test_rag_scope_and_other_tools():
 def test_native_tool_roundtrip_is_metered(tmp_path, rounds, refusal):
     import os
 
-    directory = os.environ.get("BGE_M3_DIR")
+    directory = os.environ.get("LOCAL_EMBEDDING_DIR")
     if not directory:
-        pytest.skip("requires the staged M3 directory")
+        pytest.skip("requires the staged multilingual directory")
     root = tmp_path / "source"
     root.mkdir()
     (root / "double.py").write_text("def double(x): return x * 2\n")
@@ -73,10 +73,10 @@ def test_native_tool_roundtrip_is_metered(tmp_path, rounds, refusal):
 
     provider = NS(chat=NS(completions=NS(create=create)))
     path = tmp_path / "mock.sqlite"
-    billing.start_ledger(path, 0.5)
+    billing.start_ledger(path, billing.CANARY_CAP)
     sampling = wiring.Sampling(model=wiring.MODEL)
     with closing(Ledger(path)) as db:
-        meter = billing.Meter(db, wiring.PINS["dev"]["repo_id"], provider)
+        meter = billing.Meter(db, wiring.PINS["dev"]["repo_id"], provider, canary=True)
         with native_b0(
             root,
             ["double.py", "square.ts"],
@@ -91,7 +91,9 @@ def test_native_tool_roundtrip_is_metered(tmp_path, rounds, refusal):
             req = wiring.runner.Request(
                 "org/repo", "1" * 40, "Explain double", sampling, wiring.HarnessPolicy()
             )
-            answer = wiring.invoke(meter, "answer", kb, req)
+            assert kb.embedder.dim == 384
+            answer = wiring.invoke(meter, "answer", kb, req, key="B0-mock", folder=tmp_path)
+            assert wiring.invoke(meter, "answer", kb, req, key="B0-mock", folder=tmp_path) == answer
             assert kb.audit["retrieval_calls"] == (4 if rounds == 3 else 2)
             assert kb.audit["blocked_tool_calls"] == 0
         assert "DSML" not in answer.text and answer.abstained == refusal
@@ -172,6 +174,7 @@ def test_generic_names_do_not_crowd_out_semantic_hit(tmp_path):
     from code_harness.graph.store import _rank_score, asks_for_tests
 
     class KnownAlignment:
+        dim = 2
         model_id = "two-dimensional-test"
 
         def embed(self, texts):

@@ -8,7 +8,10 @@ import sys
 import time
 
 CACHE = Path(__file__).resolve().parents[1] / ".cache/s0"
+MULTILINGUAL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MODELS = {
+    MULTILINGUAL: ("multilingual-minilm", "Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q",
+                   "faf4aa4225822f3bc6376869cb1164e8e3feedd0", "", ["model_optimized.onnx"]),
     "BAAI/bge-m3": ("m3", "BAAI/bge-m3", "5617a9f61b028005a4858fdac845db406aefb181",
                     "onnx/", ["model.onnx_data", "model.onnx", "Constant_7_attr__value"]),
     "BAAI/bge-small-en-v1.5": ("small", "Qdrant/bge-small-en-v1.5-onnx-Q",
@@ -43,12 +46,13 @@ def prepare(name):
 
 
 def load(name, path):
+    os.environ["HF_HUB_OFFLINE"] = "1"
     import numpy as np
-    if name == "BAAI/bge-small-en-v1.5":
+    if name in (MULTILINGUAL, "BAAI/bge-small-en-v1.5"):
         from fastembed import TextEmbedding
         model = TextEmbedding(model_name=name, specific_model_path=str(path), threads=4,
                               providers=["CPUExecutionProvider"], local_files_only=True)
-        return lambda texts: np.stack(list(model.embed(texts)))
+        return lambda texts: np.stack(list(model.embed(texts, batch_size=64)))
 
     import onnxruntime as ort
     from tokenizers import Tokenizer
@@ -79,8 +83,12 @@ def benchmark(name):
     if (vectors.shape != (10, 1024 if name == "BAAI/bge-m3" else 384)
             or not np.isfinite(vectors).all() or np.any(np.linalg.norm(vectors, axis=1) == 0)):
         raise ValueError("invalid embeddings")
+    probes = embed(["如何读取配置文件？", "def load_config(path): return read_file(path)"])
+    if (probes.shape != (2, vectors.shape[1]) or not np.isfinite(probes).all()
+            or np.any(np.linalg.norm(probes, axis=1) == 0)):
+        raise ValueError("invalid multilingual probes")
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return dict(model=name, revision=MODELS[name][2], shape=list(vectors.shape),
+    return dict(model=name, probe_shape=list(probes.shape), revision=MODELS[name][2], shape=list(vectors.shape),
                 files_bytes=sum(f.stat().st_size for f in path.iterdir() if f.is_file()),
                 cold_load_s=round(ready-start, 4), encode_10_s=round(end-ready, 4),
                 peak_rss_mib=round(peak / (2**20 if sys.platform == "darwin" else 1024), 2))

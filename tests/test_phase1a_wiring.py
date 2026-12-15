@@ -260,8 +260,8 @@ def test_native_reopen_uses_same_signature_and_one_call(tmp_path):
     from eval_suite.b0_deeptutor import native_b0
     from eval_suite.tests.native_probe import reply
 
-    if not os.environ.get("BGE_M3_DIR"):
-        pytest.skip("requires the staged M3 directory")
+    if not os.environ.get("LOCAL_EMBEDDING_DIR"):
+        pytest.skip("requires the staged multilingual directory")
     (tmp_path / "double.py").write_text("def double(x): return x * 2\n")
     (tmp_path / "square.ts").write_text("export const square = (n: number) => n * n;\n")
     calls = []
@@ -292,7 +292,7 @@ def test_native_reopen_uses_same_signature_and_one_call(tmp_path):
             ["double.py", "square.ts"],
             sampling,
             provider,
-            Path(os.environ["BGE_M3_DIR"]),
+            Path(os.environ["LOCAL_EMBEDDING_DIR"]),
             lambda _: 0.0,
             home=tmp_path / "native",
             timeout=90,
@@ -369,22 +369,24 @@ def test_b1_merge_inline_citations_after_replay(monkeypatch):
         assert wiring.answer_for_scoring(None, b, None, None) is raw
 
 
-def test_redacted_summary_requires_21_settlements_and_no_stop(tmp_path):
+def test_redacted_summary_requires_all_cells_and_contiguous_turns(tmp_path, monkeypatch):
+    from decimal import Decimal
     import json
 
     from eval_suite.canary_summary import summarize
+
+    monkeypatch.setattr("eval_suite.canary_summary.legacy_spend", lambda: Decimal("0.014511936"))
 
     calls = []
     provider = fake_provider(calls)
     billing.micro_breaker(tmp_path, provider)
     path = tmp_path / "ledger.sqlite"
-    billing.start_ledger(path, 0.50)
+    billing.start_ledger(path, billing.CANARY_CAP)
     wiring.save(tmp_path / "filter.json", {})
     wiring.save(tmp_path / "b0-audit.json", dict(ingestion_s=5, skipped=["private-example"]))
     wiring.save(tmp_path / "graph_stats.json", dict(indexing_s=4))
-    wiring.save(tmp_path / "index_intervals.json", dict(b0_previous_intervals_s=[1, 2]))
     with closing(Ledger(path)) as ledger:
-        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], provider)
+        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], provider, canary=True)
         with pytest.raises(ValueError, match="incomplete"):
             summarize(tmp_path)
         for b in wiring.BASELINES:
@@ -404,20 +406,68 @@ def test_redacted_summary_requires_21_settlements_and_no_stop(tmp_path):
                 )
                 for role in ("answer", "judge") if i < 4 else ("answer",):
                     op = f"{key}-{role}"
-                    meter.arm(op, role)
-                    meter.create(**Sampling(model=MODEL).options())
+                    rounds = 3 if b == "B0" and role == "answer" and i == 1 else 1
+                    meter.arm(op, role, native_rounds=rounds)
+                    for turn in range(rounds):
+                        if turn:
+                            meter.after_retrieval()
+                        meter.create(**Sampling(model=MODEL).options())
                     wiring.save(tmp_path / f"{op}-timing.json", {"wall_ms": 5.0})
                     wiring.save(
                         tmp_path / f"{op}.json",
                         dict(text="private-example", tools=[], claims=[], diagnostics={}),
                     )
         summary = summarize(tmp_path)
-        assert len(calls) == 21 and len(summary["rows"]) == 12
+        assert len(calls) == 23 and len(summary["rows"]) == 12
         assert summary["response_models"] == [MODEL] and "private-example" not in json.dumps(
             summary
         )
         assert summary["billing"]["judge"]["calls"] == 9
-        assert summary["b0"]["active_s"] == 8 and summary["b0"]["skipped"] == 1
+        assert summary["b0"]["skipped"] == 1
+        assert summary["rows"][0]["answer_calls"] == 3
+        assert summary["billing"]["answer"]["calls"] == 14
+        assert summary["forecast"]["generation_calls"]["total"] == 723
+        assert summary["remaining_usd"] == pytest.approx(5 - 0.014511936 - 23 * 0.0001632)
+        with ledger.transaction() as db:
+            db.execute("UPDATE charges SET operation='orphan' WHERE operation LIKE '%-round-2'")
+        with pytest.raises(ValueError, match="incomplete"):
+            summarize(tmp_path)
         ledger.stop("RECONCILE_UNSETTLED")
         with pytest.raises(ValueError, match="budget mismatch"):
             summarize(tmp_path)
+
+
+def test_canary_rejects_oversize_before_reservation(tmp_path):
+    calls = []
+    path = tmp_path / "ledger.sqlite"
+    billing.start_ledger(path, billing.CANARY_CAP)
+    with closing(Ledger(path)) as ledger:
+        meter = billing.Meter(
+            ledger, wiring.PINS["dev"]["repo_id"], fake_provider(calls), canary=True
+        )
+        meter.arm("oversize", "answer")
+        with pytest.raises(ValueError, match="too large"):
+            meter.create(**Sampling(model=MODEL).options(), messages=[{"content": "问" * 50000}])
+        assert not calls and not ledger.db.execute("SELECT * FROM charges").fetchall()
+        assert billing.CANARY_RESERVE < billing.CANARY_CAP < billing.RESERVE
+
+
+def test_cache_rejects_wrong_model_shape_and_bypasses_queries(tmp_path, monkeypatch):
+    from eval_suite.indexing import CachedMiniLM
+
+    encoder = CachedMiniLM(tmp_path)
+    calls = []
+
+    def encode(texts):
+        calls.append(texts)
+        return np.ones((len(texts), encoder.dim), dtype=np.float32)
+
+    monkeypatch.setattr(encoder, "_encode", encode)
+    with closing(encoder.db):
+        assert encoder.embed(["x", "x"]).shape == (2, 384)
+        assert encoder.embed(["x"]).shape == (1, 384) and calls == [["x"]]
+        encoder.db.execute("UPDATE vectors SET v=zeroblob(4096)")
+        with pytest.raises(ValueError, match="cached"):
+            encoder.embed(["x"])
+        encoder.indexing = False
+        assert encoder.embed(["x"]).shape == (1, 384) and calls == [["x"], ["x"]]

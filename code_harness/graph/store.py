@@ -13,7 +13,7 @@ from urllib.parse import quote
 from pydantic import BaseModel
 
 from code_harness.contracts import GraphNode
-from code_harness.embeddings import BgeM3Embedder, Embedder
+from code_harness.embeddings import Embedder, LocalMultilingualEmbedder
 
 from .builder import Graph, build_graph
 from .files import read_source
@@ -117,7 +117,11 @@ def _encode(embedder, texts):
     import numpy as np
 
     matrix = np.asarray(embedder.embed(texts), dtype=np.float32)
-    if matrix.ndim != 2 or len(matrix) != len(texts) or not np.isfinite(matrix).all():
+    if (
+        matrix.ndim != 2
+        or matrix.shape != (len(texts), embedder.dim)
+        or not np.isfinite(matrix).all()
+    ):
         raise ValueError("Invalid embeddings")
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     if not np.all(norms > 0):
@@ -126,13 +130,14 @@ def _encode(embedder, texts):
 
 
 class GraphIndex:
-    def __init__(self, folder, metadata, graph, sparse, vectors, embedder):
+    def __init__(self, folder, metadata, graph, sparse, vectors, dense_ids, embedder):
         self.folder = folder
         self.repo_id = metadata["repo_id"]
         self.commit_sha = metadata["commit_sha"]
         self.graph = graph
         self.sparse = sparse
         self.vectors = vectors
+        self.dense_ids = dense_ids
         self.embedder = embedder
         self.definitions = Counter(
             n.symbol.lower()
@@ -149,7 +154,11 @@ class GraphIndex:
         """Use exact=False only for a separate BM25 + cosine diagnostic."""
         if not self.sparse.chunks or k <= 0:
             return []
-        dense = self.vectors @ _encode(self.embedder, [query])[0]
+        import numpy as np
+
+        dense = np.zeros(len(self.sparse.chunks), dtype=np.float32)
+        if len(self.dense_ids):
+            dense[self.dense_ids] = self.vectors @ _encode(self.embedder, [query])[0]
         sparse = self.sparse.bm25(query)
         # Raw BM25 maxima and cosines have incomparable distributions. Fuse ranks
         # and discount names with many definitions instead of granting a full point
@@ -200,7 +209,10 @@ def _chunks(root, graph):
         lines = text.splitlines()
         # Index each definition plus uncovered module text. A degraded file also
         # receives contiguous line chunks even if partial symbols were recovered.
+        # Keep every original 40-line posting. Only subsample the dense stream.
         covered = set()
+        dense_covered = set()
+        implementation = not is_test_path(path)
         container = nodes[0]
         for node in nodes:
             kind = graph.kinds[node.node_id]
@@ -208,14 +220,26 @@ def _chunks(root, graph):
                 container = node
                 continue
             end = min(node.end_line, node.start_line + 39)
-            yield node, node.start_line, end, lines
+            dense = implementation and kind != "ConfigKey"
+            yield node, node.start_line, end, lines, dense
+            if dense:
+                dense_covered.update(range(node.start_line, end + 1))
             covered.update(range(node.start_line, end + 1))
         for start in range(1, len(lines) + 1, 40):
             end = min(start + 39, len(lines))
             if graph.parse_degraded[path] or any(
                 i not in covered and lines[i - 1].strip() for i in range(start, end + 1)
             ):
-                yield container, start, end, lines
+                # MiniLM sees a short prefix. Avoid embedding a definition again
+                # when that definition already occupies the window's leading text.
+                first = next((i for i in range(start, end + 1) if lines[i - 1].strip()), None)
+                dense = (
+                    implementation
+                    and (start - 1) % 80 == 0
+                    and first is not None
+                    and first not in dense_covered
+                )
+                yield container, start, end, lines, dense
 
 
 def load_index(
@@ -225,19 +249,30 @@ def load_index(
 
     folder = Path(index_dir) / namespace(repo_id, commit_sha)
     if folder.is_symlink() or any(
-        (folder / f).is_symlink() for f in ("meta.json", "graph.json", "bm25.json", "vectors.npy")
+        (folder / f).is_symlink()
+        for f in ("meta.json", "graph.json", "bm25.json", "vectors.npy", "dense_ids.npy")
     ):
         raise ValueError("Unsafe index path")
     meta = json.loads((folder / "meta.json").read_text())
-    embedder = embedder or BgeM3Embedder()
-    if meta != dict(repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, version=1):
+    embedder = embedder or LocalMultilingualEmbedder()
+    if meta != dict(
+        repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, dim=embedder.dim, version=2
+    ):
         raise ValueError("Index identity or embedding model mismatch")
     graph = Graph.model_validate_json((folder / "graph.json").read_bytes())
     sparse = SparseIndex.model_validate_json((folder / "bm25.json").read_bytes())
     vectors = np.load(folder / "vectors.npy", mmap_mode="r", allow_pickle=False)
-    if len(vectors) != len(sparse.chunks):
+    dense_ids = np.load(folder / "dense_ids.npy", mmap_mode="r", allow_pickle=False)
+    if (
+        dense_ids.ndim != 1
+        or not np.issubdtype(dense_ids.dtype, np.integer)
+        or vectors.shape != (len(dense_ids), embedder.dim)
+        or vectors.dtype != np.float32
+        or np.any(dense_ids[1:] <= dense_ids[:-1])
+        or (len(dense_ids) and (dense_ids[0] < 0 or dense_ids[-1] >= len(sparse.chunks)))
+    ):
         raise ValueError("Incomplete index")
-    return GraphIndex(folder, meta, graph, sparse, vectors, embedder)
+    return GraphIndex(folder, meta, graph, sparse, vectors, dense_ids, embedder)
 
 
 def build_index(
@@ -254,7 +289,7 @@ def build_index(
 
     root = Path(repo_root)
     folder = Path(index_dir) / namespace(repo_id, commit_sha)
-    embedder = embedder or BgeM3Embedder()
+    embedder = embedder or LocalMultilingualEmbedder()
     if folder.exists():
         return load_index(index_dir, repo_id, commit_sha, embedder=embedder)
     if not root.is_dir() or root.is_symlink() or folder.resolve().is_relative_to(root.resolve()):
@@ -276,26 +311,35 @@ def build_index(
     sparse = SparseIndex()
     batches = []
     pending = []
-    for node, start, end, lines in _chunks(root, graph):
+    dense_ids = []
+    batch_size = getattr(embedder, "batch_size", 8)
+    for node, start, end, lines, dense in _chunks(root, graph):
         text = (node.file_path + " " + node.symbol + "\n" + "\n".join(lines[start - 1 : end]))[
             :1600
         ]
         sparse.add(Chunk(node_id=node.node_id, start_line=start, end_line=end), text)
+        if not dense:
+            continue
+        dense_ids.append(len(sparse.chunks) - 1)
         pending.append(text)
-        if length_key is None and len(pending) == 8:
+        if length_key is None and len(pending) == batch_size:
             batches.append(_encode(embedder, pending))
             pending = []
     if length_key is not None and pending:
         # Long repositories can save substantial ONNX padding. Restore posting order.
         order = sorted(range(len(pending)), key=lambda i: length_key(pending[i]))
-        for offset in range(0, len(order), 8):
-            batches.append(_encode(embedder, [pending[i] for i in order[offset : offset + 8]]))
+        for offset in range(0, len(order), batch_size):
+            batches.append(
+                _encode(embedder, [pending[i] for i in order[offset : offset + batch_size]])
+            )
     elif pending:
         batches.append(_encode(embedder, pending))
-    vectors = np.concatenate(batches) if batches else np.empty((0, 0), dtype=np.float32)
+    vectors = np.concatenate(batches) if batches else np.empty((0, embedder.dim), dtype=np.float32)
     if length_key is not None and pending:
         vectors = vectors[np.argsort(order)]
-    meta = dict(repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, version=1)
+    meta = dict(
+        repo_id=repo_id, commit_sha=commit_sha, model=embedder.model_id, dim=embedder.dim, version=2
+    )
     folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder.parent) as stage:
         tmp = Path(stage)
@@ -303,6 +347,7 @@ def build_index(
         (tmp / "graph.json").write_text(graph.model_dump_json())
         (tmp / "bm25.json").write_text(sparse.model_dump_json())
         np.save(tmp / "vectors.npy", vectors, allow_pickle=False)
+        np.save(tmp / "dense_ids.npy", np.asarray(dense_ids, dtype=np.int64), allow_pickle=False)
         try:
             tmp.rename(folder)
         except OSError:
