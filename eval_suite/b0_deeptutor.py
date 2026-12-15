@@ -123,6 +123,7 @@ class NativeB0:
             truncated_seeds=0,
             truncated_generations=0,
             tool_calls=0,
+            blocked_tool_calls=0,
             bm25_fallback=False,
             retrieval_calls=0,
         )
@@ -189,7 +190,8 @@ class NativeB0:
         elapsed = (monotonic() - start) * 1000
         text, tools = parse_events(result["events"])
         if not self.meter or any(
-            type(u.prompt_tokens) is not int or type(u.completion_tokens) is not int for u in self.meter
+            type(u.prompt_tokens) is not int or type(u.completion_tokens) is not int
+            for u in self.meter
         ):
             raise RuntimeError("missing DeepSeek usage")
         usage = Usage(
@@ -200,6 +202,7 @@ class NativeB0:
             latency_ms=elapsed,
         )
         self.audit["tool_calls"] += len(tools)
+        self.audit["blocked_tool_calls"] += result.get("blocked_tool_calls", 0)
         self.audit["retrieval_calls"] += len(result["hits"])
         retrieved = []
         for i, hits in enumerate(result["hits"]):
@@ -369,7 +372,9 @@ def native_b0(
                     backend.audit.update(cached["audit"])
                 else:
                     backend.ingest(snapshot, files)
-                    marker.write_text(json.dumps(dict(digest=digest.hexdigest(), audit=backend.audit)))
+                    marker.write_text(
+                        json.dumps(dict(digest=digest.hexdigest(), audit=backend.audit))
+                    )
             yield backend
         finally:
             server.shutdown()

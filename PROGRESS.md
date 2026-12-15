@@ -1,8 +1,7 @@
 # PROGRESS.md — CodeTutor Harness 跨工具共享进度
 
 ## 当前状态
-- **优先交接 · 2026-12-14 04:27 PST · codex · STAGE_3A_PAUSED**。用户关机暂停，所有索引进程已退出。禁止自动启动任务或付费调用。恢复步骤见下方断点记录。以下 Gate 2 内容为接单前状态。
-- **阶段**：`GATE_2_READY_FOR_STAGE_3`（Stage 1.5 与 Stage 2A / 2B / 2C 已全部通过独立复验并零冲突合入 `main`；全量 156/156 测试通过 + 隐私/路径零泄露扫描通过并自动推送至 `kaiykk/deeptutor-code-harness`；等待用户确认 Gate 2 放行 **Stage 3 首轮 2 仓 30 题实跑**）。
+- **当前阶段 · 2026-12-14 · codex · STAGE_3A_PENDING_REVIEW**。Gate 2 条件放行的 4 题 Dev 试跑已完成，等待 Gate 3A 独立复审。详见 [试跑报告](docs/STAGE3A_CANARY_REPORT.md) 和 [脱敏汇总](artifacts/stage3a/canary_summary.json)。不要执行下方历史关机恢复命令或再次派发付费请求。
 - **远端发布策略**：已启用 `scripts/publish_verified_main.py`（自动执行 `scripts/check_publish_hygiene.py --check-history` 零泄露扫描后推送至 `kaiykk/deeptutor-code-harness`）。
 - **当前活跃任务**：
   - `Stage 0` · 状态：`DONE`（`INDEPENDENTLY_VERIFIED`）
@@ -11,12 +10,23 @@
   - `Stage 2A`（三层 Code-GraphRAG + 自适应路由 + 行级确定性校验 + `DeepSeekApiExecutor`）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
   - `Stage 2B`（`2→200` 仓断点续跑批处理 Harness + Phase 2 AST 合成器）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
   - `Stage 2C`（独立真实源 30 题黄金集 + B0–B3 评测管线 + RAGAS/DeepEval + Holdout 盲锁自进化门控）· 状态：`DONE`（`INDEPENDENTLY_VERIFIED`，已合入 `main`）
-  - `Stage 3`（端到端联调 + 首轮 2 仓 30 题 `B0→B3` 实跑与 3 轮进化 + 真数据浏览器复验）· 状态：`BLOCKED_BY_GATE_2`（待用户放行）
+  - `Stage 3A` · 状态为 `LOCALLY_VERIFIED`，12 次生成、9 次评审已结算，等待复审。
+  - `Stage 3B` · 状态为 `BLOCKED_BY_GATE_3A`，两仓 30 题与进化尚未运行。
 - **分工模式**：Antigravity (`agy`) 负责 ADR 门控审查、Orca 阶段编排与独立复验；Codex (`codex`，`gpt-6.3-astra / xhigh`) 在隔离 Worktree 并行实现、验收后执行发版质检并自动推送 GitHub；用户在关键 Gate 拍板。
 
 ---
 
 ## 进度日志
+
+### 2026-12-14 · codex · Stage 3A 已完成试跑，待复审 · LOCALLY_VERIFIED
+
+- **产物**。分支 `kaiykk/s3a-canary-pilot-codex`，接线入口 `eval_suite/wiring.py`，共用护栏 `eval_suite/billing.py`，脱敏导出 `eval_suite/canary_summary.py`。报告和汇总见页首。若需重新生成摘要，在本工作树执行 `.cache/stage3a_canary/venv/bin/python -m eval_suite.canary_summary`，仅离线读取账单和已保存结果。原工作树、虚拟环境、模型、端口、索引及账本均保留。早期断点摘要对应恢复前状态，不能用于覆盖当前文件。
+- **实测**。复用 B0 1,267 份文件，最终 4,168 份全部加载。图索引完成 97,739 块，共享缓存 127,859 条向量。四题、每档一次、无 B3。微额护栏持久化 `BUDGET_EXCEEDED`，零派发。主账本 21 条结算、零待核账，生成 0.006740136 USD、评审 0.007771800 USD，共 0.014511936 USD。Stage 3 剩余 4.985488064 USD。重启后两份计费 SQLite 均通过完整性检查，计算进程已退出。
+- **工程修复**。原生 DSML 工具请求在单轮边界拦截。首条 B0 已结算文本通过本地 CLI 离线恢复，保留首次耗时和费用。修复 B1 正文引用遗漏，在禁止付费派发的环境下从原回答及判词复算。未调业务提示或检索策略。主测试 171 项和评委测试 2 项通过，4 项依赖真实盲测的测试仍未运行。卫生扫描限定为排除锁定 JSONL 的快照，不能视为全量发版验收。
+- **下一步**。独立复核单次生成的 B0 全部停在计划、B1/B2 可答题全部拒答、计费模型与三轮进化预测。当前估算 3B 约 0.8550 USD、索引就绪后约 45 分钟，长答案和多轮调用需重估。Gate 3A 放行前保持盲锁，不启动 3B，不写 `reports/`，不推送。
+
+### 2026-12-14 · codex · Stage 3A 恢复 · LOCALLY_VERIFIED
+- 已核对原工作树、Dev SHA、11 个断点文件摘要、原端口、两份 SQLite 完整性与 48,053 条向量。微额熔断记录仍为零支出，未重复执行。私有日志为 `.cache/stage3a_canary/resume-local.log`。下一步核实两套索引续建和重新打开后的 B0 检索，再运行获准的 12 次回答与 9 次裁判。3B 未解锁。
 
 ### 2026-12-14 · codex · Stage 3A 关机断点 · LOCALLY_VERIFIED
 - 工作树分支 `kaiykk/s3a-canary-pilot-codex`，接线提交 `0909686`。本地缓存不随 Git 迁移，务必原地继续。保留 `.cache/stage3a_canary/` 下的 `venv/`、`m3`（链接到 Stage 0 权重）、`snapshot/`、`native/`、`bge-m3.sqlite`、`micro.sqlite`、日志、`PAUSED` 标记、`pause-checkpoint.json`（11 个文件的 SHA-256）及 `data/cloned_repos/deer-flow/`。不清理、不另开树、不重建环境。

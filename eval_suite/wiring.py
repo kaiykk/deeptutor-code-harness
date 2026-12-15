@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 import fcntl
 from functools import partial
@@ -19,6 +19,7 @@ from code_harness.executor import DeepSeekApiExecutor
 from code_harness.router import HarnessPolicy as RoutingPolicy, gate_generation, retrieve
 from code_harness.verifier import verify_citation
 from . import runner
+from .b0_deeptutor import parse_claims
 from .billing import Meter, client, micro_breaker, start_ledger
 from .datasets.validate_dataset import PINS, ROOT, Evidence, load_dev
 from .evolution.blind_lock import require_blind
@@ -92,6 +93,24 @@ def verified(index, root, req, claim):
     return verify_citation(root, index.repo_id, index.commit_sha, claim, pins=index.graph.pins)
 
 
+def answer_for_scoring(meter, baseline, backend, req, **checkpoint):
+    """Count B1 references returned in prose even if the JSON array omitted them.
+
+    Keep the raw generation checkpoint and the judge input unchanged. B0 already
+    parses prose and B2/B3 reject unlisted references in their citation gate.
+    """
+    answer = invoke(meter, "answer", backend, req, **checkpoint)
+    if baseline != "B1":
+        return answer
+    inline, malformed = parse_claims(answer.text)
+    extras = tuple(c for c in inline if c not in answer.claims)
+    return replace(
+        answer,
+        claims=answer.claims + extras,
+        malformed_citations=answer.malformed_citations + malformed,
+    )
+
+
 def save(path, value):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
@@ -113,7 +132,28 @@ def invoke(meter, role, fn, *args, key=None, folder=None):
             return adapter.validate_json(path.read_bytes())
     meter.arm(operation, role)
     t = perf_counter()
-    value = fn(*args)
+    try:
+        value = fn(*args)
+    except Exception:
+        # A parser failure can follow a successful paid call. Preserve only Dev
+        # output text for offline reconciliation. It is never a replayable result.
+        if key and meter.record and meter.reply:
+            frames = meter.reply if isinstance(meter.reply, list) else [meter.reply]
+            choices = [c for frame in frames for c in getattr(frame, "choices", ())]
+            parts = [getattr(c, "delta", None) or getattr(c, "message", None) for c in choices]
+            content = "".join(getattr(part, "content", None) or "" for part in parts)
+            from scripts.check_publish_hygiene import findings, local_identifiers
+
+            if content and not any(findings(content.encode(), local_identifiers())):
+                save(
+                    folder / f"{operation}-unparsed.json",
+                    dict(
+                        content=content,
+                        finish=[c.finish_reason for c in choices if c.finish_reason],
+                        wall_ms=(perf_counter() - t) * 1000,
+                    ),
+                )
+        raise
     elapsed = (perf_counter() - t) * 1000
     if not meter.record or meter.record["role"] != role:
         raise RuntimeError("missing settlement")
@@ -141,6 +181,8 @@ def runtime(folder, ledger_path, split, *, canary=False):
         with native(folder, clean, pins, encoder, meter, meter.cost) as kb:
             encoder.indexing = False
             kb.timeout = 300
+            if canary and (folder / "b0-audit.json").exists():
+                kb.audit.update(json.loads((folder / "b0-audit.json").read_text()))
             backends = {"B0": kb}
             for baseline in ("B1", "B2") if canary else ("B1", "B2", "B3"):
                 backends[baseline] = partial(graph_answer, index, clean, executor, baseline)
@@ -149,7 +191,7 @@ def runtime(folder, ledger_path, split, *, canary=False):
                 yield backends, verify, judge, meter, kb
             else:
                 yield runner.Runtime(
-                    {b: partial(invoke, meter, "answer", fn) for b, fn in backends.items()},
+                    {b: partial(answer_for_scoring, meter, b, fn) for b, fn in backends.items()},
                     verify,
                     partial(invoke, meter, "judge", judge),
                     sampling,
@@ -195,11 +237,13 @@ def _run_canary():
         for baseline in BASELINES:
             for q in items:
                 key = f"{baseline}-{q.id}"
-                checkpoint = partial(invoke, meter, key=key, folder=CANARY)
+                answer = partial(
+                    answer_for_scoring, meter, baseline, backends[baseline], key=key, folder=CANARY
+                )
                 rt = runner.Runtime(
-                    {baseline: partial(checkpoint, "answer", backends[baseline])},
+                    {baseline: answer},
                     verify,
-                    partial(checkpoint, "judge", judge),
+                    partial(invoke, meter, "judge", judge, key=key, folder=CANARY),
                     Sampling(model=MODEL),
                 )
                 result = runner.evaluate(
@@ -216,7 +260,9 @@ def _run_canary():
                         route_type=ev.trace.route_type,
                         escalated=ev.trace.escalated,
                         abstained=ev.abstained,
+                        citations=len(ev.trace.citations),
                         invalid_citations=ev.invalid_citations,
+                        hard_hallucinations=result.rows[0].hard_hallucinations,
                         sample_score=ev.trace.sample_score,
                         latency_ms=result.rows[0].latency_ms,
                         **result.details[0],

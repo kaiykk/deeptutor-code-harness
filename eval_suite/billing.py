@@ -18,8 +18,12 @@ from .datasets.validate_dataset import PINS
 from .indexing import MODEL
 
 # https://api-docs.deepseek.com/quick_start/pricing/ (2026-12-14).
-PEAK = Pricing(input_per_million="0.30", cached_input_per_million="0.006", output_per_million="1.20")
-OFF_PEAK = Pricing(input_per_million="0.15", cached_input_per_million="0.003", output_per_million="0.60")
+PEAK = Pricing(
+    input_per_million="0.30", cached_input_per_million="0.006", output_per_million="1.20"
+)
+OFF_PEAK = Pricing(
+    input_per_million="0.15", cached_input_per_million="0.003", output_per_million="0.60"
+)
 OUTPUT_LIMIT = 4096
 # Reserve the whole context at cache-miss peak rates, plus capped output. No tokenizer estimate.
 RESERVE = float(
@@ -49,7 +53,9 @@ def start_ledger(path: Path, cap: float, *, full=False):
 def client():
     from openai import OpenAI
 
-    return OpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url=ENDPOINT, timeout=120, max_retries=0)
+    return OpenAI(
+        api_key=os.environ["DEEPSEEK_API_KEY"], base_url=ENDPOINT, timeout=120, max_retries=0
+    )
 
 
 class Meter:
@@ -67,6 +73,7 @@ class Meter:
         self.dispatched = 0
         self.record = None
         self.pricing = None
+        self.reply = None
 
     def arm(self, operation, role):
         if role not in ("answer", "judge"):
@@ -75,6 +82,7 @@ class Meter:
             if self.slot or self.guard.halted.is_set():
                 raise RuntimeError("outstanding or halted request")
             self.record = None
+            self.reply = None
             self.slot = (operation, role)
 
     def cost(self, usage):
@@ -86,7 +94,11 @@ class Meter:
                 raise RuntimeError("no live slot")
             operation, role = self.slot
             self.slot = None
-        if options.get("model") != MODEL or options.get("temperature") != 0 or options.get("top_p") != 1:
+        if (
+            options.get("model") != MODEL
+            or options.get("temperature") != 0
+            or options.get("top_p") != 1
+        ):
             raise ValueError("sampling drift")
         options.pop("max_completion_tokens", None)
         options.update(
@@ -125,6 +137,7 @@ class Meter:
                 "deepseek-v4-flash",
                 "deepseek-v4.1-flash",
                 "deepseek-v4.1-flash-1017",
+                "deepseek-v4.1-flash-1214",
             }:
                 raise ValueError("unpriced model")
             usage = result.usage
@@ -155,6 +168,7 @@ class Meter:
             )
             self.guard.settle(self.repo_id, operation, Receipt(actual, bill))
             self.record = bill
+            self.reply = response
             return response
         except Exception:
             self.guard.halted.set()

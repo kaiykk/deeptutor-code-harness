@@ -2,13 +2,30 @@
 
 import asyncio
 from contextlib import redirect_stdout
+from dataclasses import replace
 import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import sys
 from unittest.mock import patch
+
+
+def single_turn(result):
+    """Enforce tool_choice=none after DeepTutor's text-channel DSML parser, too."""
+    if not result.tool_calls:
+        return result
+    # DeepTutor removes the invokes, but only recognizes the older tool_calls
+    # envelope. Preserve all user-visible prose, including incomplete answers.
+    envelope = re.compile(r"</?[^>]*DSML[^>]*?\bcalls\s*>", re.IGNORECASE)
+    return replace(
+        result,
+        text=envelope.sub("", result.text).strip(),
+        visible_text=envelope.sub("", result.visible_text).strip(),
+        tool_calls=[],
+    )
 
 
 def run(data):
@@ -27,7 +44,9 @@ def run(data):
 
     url = data["url"]
     set_scoped_llm_config(
-        LLMConfig(model=data["model"], base_url=url, api_key="", provider_mode="local", temperature=0)
+        LLMConfig(
+            model=data["model"], base_url=url, api_key="", provider_mode="local", temperature=0
+        )
     )
     embedding = EmbeddingConfig(
         model="BAAI/bge-m3",
@@ -95,7 +114,17 @@ def run(data):
             "--format",
             "json",
         ]
+        from deeptutor.agents.loop.agent_loop import AgentLoop
         from deeptutor.services.session.turns.title_service import SessionTitleService
+
+        call_llm = AgentLoop._call_llm
+        blocked = 0
+
+        async def no_followup(*args, **kwargs):
+            nonlocal blocked
+            result = await call_llm(*args, **kwargs)
+            blocked += len(result.tool_calls)
+            return single_turn(result)
 
         async def skip_session_title(*args, **kwargs):
             # Post-DONE UI metadata would spend a second request for each isolated CLI session.
@@ -105,6 +134,7 @@ def run(data):
         with (
             redirect_stdout(output),
             patch.object(LlamaIndexPipeline, "_nodes_to_result", observe_results),
+            patch.object(AgentLoop, "_call_llm", no_followup),
             patch.object(SessionTitleService, "_maybe_generate_session_title", skip_session_title),
         ):
             try:
@@ -112,7 +142,7 @@ def run(data):
             except SystemExit as exc:
                 if exc.code:
                     raise
-        return {"events": output.getvalue(), "hits": hits}
+        return {"events": output.getvalue(), "hits": hits, "blocked_tool_calls": blocked}
 
 
 if __name__ == "__main__":

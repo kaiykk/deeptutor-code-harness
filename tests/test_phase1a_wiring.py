@@ -51,16 +51,17 @@ def test_cap(tmp_path, cap):
         billing.start_ledger(tmp_path / "ledger.sqlite", cap)
 
 
-def test_two_roles_one_ledger_and_one_request_per_slot(tmp_path):
+@pytest.mark.parametrize("served", [MODEL, "DeepSeek-V4.1-Flash-1214"])
+def test_two_roles_one_ledger_and_one_request_per_slot(tmp_path, served):
     calls = []
     path = tmp_path / "ledger.sqlite"
     billing.start_ledger(path, 0.5)
     with closing(Ledger(path)) as ledger:
-        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], fake_provider(calls))
+        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], fake_provider(calls, served))
         for role in ("answer", "judge"):
             meter.arm(role, role)
             meter.create(**Sampling(model=MODEL).options(), stream=role == "answer", tools=["tool"])
-            assert meter.record["model"] == MODEL
+            assert meter.record["model"] == served
             assert meter.record["cost_usd"] == pytest.approx(0.0001632)
             with pytest.raises(RuntimeError, match="no live slot"):
                 meter.create()
@@ -99,7 +100,9 @@ def test_unknown_tier_leaves_pending_reservation(tmp_path):
         meter.arm("test", "answer")
         with pytest.raises(RuntimeError, match="not settled"):
             meter.create(**Sampling(model=MODEL).options())
-        assert ledger.db.execute("select stop_reason from run").fetchone()[0] == "RECONCILE_UNSETTLED"
+        assert (
+            ledger.db.execute("select stop_reason from run").fetchone()[0] == "RECONCILE_UNSETTLED"
+        )
         assert ledger.db.execute("select actual from charges").fetchone()[0] is None
 
 
@@ -141,7 +144,12 @@ def test_b1_exact_without_expansion_b2_abstention_and_sorting(tmp_path):
 
     def build(folder, length_key=None):
         return build_index(
-            root, "org/repo", "1" * 40, tmp_path / folder, embedder=HashEmbedder(), length_key=length_key
+            root,
+            "org/repo",
+            "1" * 40,
+            tmp_path / folder,
+            embedder=HashEmbedder(),
+            length_key=length_key,
         )
 
     idx = build("sorted", len)
@@ -154,7 +162,9 @@ def test_b1_exact_without_expansion_b2_abstention_and_sorting(tmp_path):
             answer="Two",
             citations=[RawCitation(file_path="a.py", start_line=1, end_line=1, symbol="locator")],
             usage=[
-                Usage(step="test", prompt_tokens=1, completion_tokens=2, cost_usd=0.0, latency_ms=1.0)
+                Usage(
+                    step="test", prompt_tokens=1, completion_tokens=2, cost_usd=0.0, latency_ms=1.0
+                )
             ],
         )
 
@@ -170,7 +180,12 @@ def test_b1_exact_without_expansion_b2_abstention_and_sorting(tmp_path):
 
 
 def test_canary_scope_and_no_implicit_full_mode(monkeypatch):
-    assert [q.id for q in wiring.canary_items()] == ["df-c1-001", "df-c2-001", "df-c3-001", "df-c4-001"]
+    assert [q.id for q in wiring.canary_items()] == [
+        "df-c1-001",
+        "df-c2-001",
+        "df-c3-001",
+        "df-c4-001",
+    ]
     assert wiring.BASELINES == ("B0", "B1", "B2")
     monkeypatch.setattr("sys.argv", ["wiring", "--canary", "--max-cost-usd", "5"])
     with pytest.raises(SystemExit):
@@ -183,13 +198,22 @@ def test_forecast_includes_an_extra_blind_anchor():
     from eval_suite.canary_summary import forecast
 
     rows = [
-        dict(baseline=b, category=c, cost_usd=1.0, wall_s=5.0, peak_no_cache_usd=2.0)
+        dict(
+            baseline=b,
+            category=c,
+            cost_usd=1.0,
+            bills={"answer": {"cost_usd": 1.0}},
+            wall_s=5.0,
+            peak_no_cache_usd=2.0,
+        )
         for b in wiring.BASELINES
         for c in ("C1", "C2", "C3", "C4")
     ]
     estimate = forecast(rows, 10)
     assert estimate["answers"] == estimate["costs_usd"]["total"] == 675
     assert estimate["judges"] == 540
+    assert estimate["costs_by_role_usd"]["answer"]["total"] == 675
+    assert estimate["costs_by_role_usd"]["judge"]["total"] == 0
     assert estimate["costs_usd"]["single_repeat_trials_total"] == 495
     assert estimate["peak_no_cache_usd"]["total"] == 1350
     assert estimate["seconds"]["with_index_s"] == 3395
@@ -244,7 +268,21 @@ def test_native_reopen_uses_same_signature_and_one_call(tmp_path):
 
     def create(**options):
         calls.append(True)
-        return reply(**options)
+        result = reply(**options)
+        if len(calls) == 2:
+            # A provider may encode a tool request in visible text even with
+            # tool_choice=none. Native parsing must not trigger a second turn.
+            part = (
+                result[0].choices[0].delta
+                if isinstance(result, list)
+                else result.choices[0].message
+            )
+            part.content += (
+                '\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="rag">'
+                '<｜｜DSML｜｜ parameter name="query" string="true">double</｜｜DSML｜｜ parameter>'
+                "</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+            )
+        return result
 
     provider = NS(base_url=billing.ENDPOINT, chat=NS(completions=NS(create=create)))
     sampling = Sampling(model=MODEL)
@@ -270,3 +308,116 @@ def test_native_reopen_uses_same_signature_and_one_call(tmp_path):
             )
             assert kb.audit["retrieval_calls"] == 1 and result.contexts
             assert len(calls) == turn and result.text.startswith("Double")
+            assert kb.audit["blocked_tool_calls"] == turn - 1
+            assert "DSML" not in result.text and not result.tools
+
+
+def test_paid_parse_failure_preserves_only_public_output(tmp_path):
+    import json
+
+    path = tmp_path / "ledger.sqlite"
+    billing.start_ledger(path, 0.5)
+    calls = []
+    with closing(Ledger(path)) as ledger:
+        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], fake_provider(calls))
+
+        def broken():
+            receipt = meter.create(**Sampling(model=MODEL).options())
+            receipt.choices = [
+                NS(
+                    message=NS(content="unparseable", reasoning_content="private"),
+                    finish_reason="stop",
+                )
+            ]
+            raise ValueError("schema mismatch")
+
+        def run():
+            return wiring.invoke(meter, "judge", broken, key="test", folder=tmp_path)
+
+        with pytest.raises(ValueError, match="schema mismatch"):
+            run()
+        record = json.loads((tmp_path / "test-judge-unparsed.json").read_text())
+        assert record["content"] == "unparseable" and "private" not in str(record)
+        with pytest.raises(RuntimeError, match="incomplete paid checkpoint"):
+            run()
+        assert len(calls) == 1
+
+
+def test_judge_per_question_counts_c4_without_a_paid_call():
+    from eval_suite.canary_summary import FIELDS, totals
+
+    stats = totals([{key: 4 for key in FIELDS} for _ in range(3)], questions=4)
+    assert stats["calls"] == 3
+    assert stats["per_call"]["prompt_tokens"] == 4
+    assert stats["per_question"]["prompt_tokens"] == 3
+
+
+def test_b1_merge_inline_citations_after_replay(monkeypatch):
+    raw = wiring.runner.Answer(
+        text="See a.py:L1-L2#foo, b.py:L3#bar and missing.py:L4.",
+        claims=(wiring.Evidence(file_path="a.py", start_line=1, end_line=2, symbol="foo"),),
+        abstained=False,
+        route_type="FAST_SINGLE_HOP",
+        usage=[],
+    )
+    monkeypatch.setattr(wiring, "invoke", lambda *_: raw)
+    scored = wiring.answer_for_scoring(None, "B1", None, None)
+    assert [c.symbol for c in scored.claims] == ["foo", "bar"]
+    assert scored.malformed_citations == 1 and scored.text == raw.text
+    assert len(raw.claims) == 1 and raw.malformed_citations == 0
+    for b in ("B0", "B2", "B3"):
+        assert wiring.answer_for_scoring(None, b, None, None) is raw
+
+
+def test_redacted_summary_requires_21_settlements_and_no_stop(tmp_path):
+    import json
+
+    from eval_suite.canary_summary import summarize
+
+    calls = []
+    provider = fake_provider(calls)
+    billing.micro_breaker(tmp_path, provider)
+    path = tmp_path / "ledger.sqlite"
+    billing.start_ledger(path, 0.50)
+    wiring.save(tmp_path / "filter.json", {})
+    wiring.save(tmp_path / "b0-audit.json", dict(ingestion_s=5, skipped=["private-example"]))
+    wiring.save(tmp_path / "graph_stats.json", dict(indexing_s=4))
+    wiring.save(tmp_path / "index_intervals.json", dict(b0_previous_intervals_s=[1, 2]))
+    with closing(Ledger(path)) as ledger:
+        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], provider)
+        with pytest.raises(ValueError, match="incomplete"):
+            summarize(tmp_path)
+        for b in wiring.BASELINES:
+            for i, q in enumerate(wiring.IDS, start=1):
+                key = f"{b}-{q}"
+                wiring.save(
+                    tmp_path / f"{key}-metrics.json",
+                    dict(
+                        sample_id=q,
+                        category=f"C{i}",
+                        baseline=b,
+                        citations=0,
+                        latency_ms=5.0,
+                        abstained=False,
+                        sample_score=0.0,
+                    ),
+                )
+                for role in ("answer", "judge") if i < 4 else ("answer",):
+                    op = f"{key}-{role}"
+                    meter.arm(op, role)
+                    meter.create(**Sampling(model=MODEL).options())
+                    wiring.save(tmp_path / f"{op}-timing.json", {"wall_ms": 5.0})
+                    wiring.save(
+                        tmp_path / f"{op}.json",
+                        dict(text="private-example", tools=[], claims=[], diagnostics={}),
+                    )
+        summary = summarize(tmp_path)
+        assert len(calls) == 21 and len(summary["rows"]) == 12
+        assert summary["response_models"] == [MODEL] and "private-example" not in json.dumps(
+            summary
+        )
+        assert summary["billing"]["judge"]["calls"] == 9
+        assert summary["b0"]["active_s"] == 8 and summary["b0"]["skipped"] == 1
+        ledger.stop("RECONCILE_UNSETTLED")
+        with pytest.raises(ValueError, match="budget mismatch"):
+            summarize(tmp_path)

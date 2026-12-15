@@ -29,6 +29,8 @@ python -m eval_suite.tests.native_probe .cache/s0/m3
 
 ## Stage 3A 受限入口
 
+本工作树已完成 Stage 3A。核账与结果见 [试跑报告](../docs/STAGE3A_CANARY_REPORT.md)。复核时只运行下方最后一条离线摘要命令，保留原账本。
+
 从仓库根目录使用 Stage 0 Python 3.12 组合环境，另装 Tree-sitter 的 Python、TypeScript、JavaScript、Go、Rust 语法包。通过 `BGE_M3_DIR` 指向 Stage 0 固定版本的本地官方 ONNX 目录。预处理仅在本机执行，付费客户端只在单独的运行子进程内注入。以下命令依次用于首次执行，已完成的微额熔断不重跑。
 
 ```sh
@@ -39,6 +41,6 @@ python -m eval_suite.canary_summary
 ```
 
 - `--prepare-canary` 可选 `--coreml`。ONNX Runtime 按静态形状调用同款权重，启动时检查与 CPU 的余弦相似度，大于静态宽度的输入交给原 CPU 编码器。保留 `.cache/stage3a_canary/` 内的计费账本、索引及传输端口记录。只在入库时复用相同输入向量，查询不读入库缓存。
-- 模型固定为 `deepseek-flash`，关闭 thinking，统一发送 temperature 0、top_p 1 和 seed 42。每格只允许一次生成，B0 禁止额外工具轮次和回答后的会话命名，B2 在证据不足时仍计入草稿成本并按原门控拒答。对 C1–C3，每格只允许一次结构化裁判请求，RAGAS Faithfulness 与 DeepEval TaskCompletionMetric 共用其结构化判词。与默认多次独立调用的 `build_judge` 协议不同，不能直接混合两种协议的结果。
+- 模型固定为 `deepseek-flash`，关闭 thinking，统一发送 temperature 0、top_p 1 和 seed 42。每格只允许一次生成，B0 禁止额外工具轮次和回答后的会话命名，在原生 DSML 解析后保留可见文本并阻止后续工具执行。B1 的正文引用会与结构化数组合并后校验。B2 在证据不足时仍计入草稿成本并按原门控拒答。对 C1–C3，每格只允许一次结构化裁判请求，RAGAS Faithfulness 与 DeepEval TaskCompletionMetric 共用其结构化判词。与默认多次独立调用的 `build_judge` 协议不同，不能直接混合两种协议的结果。
 - `--canary` 只运行四个指定 Dev ID 和 B0–B2，写入私有缓存。计费预留按完整窗口峰值上限计算。若发生中断，已落账且已保存结果的格子可复用。遇到未结算预留或只有账单没有输出时，先核账，禁止重置账本或重复扣费。模型或价格变动后应重新核对官方费率。
 - Stage 3B 仅在新授权后使用 `--stage3b-approved --max-cost-usd <remaining>`。拒绝超出 5 美元减去 3A 支出的预算。沿用 `runner.run_suite` 的三次重复与三轮候选门控，盲测进程只回传聚合值，共用全局预算账本，按切分隔离缓存。该模式才会写入正式报表。
