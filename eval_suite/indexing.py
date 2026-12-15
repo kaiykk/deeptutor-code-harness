@@ -1,6 +1,5 @@
 """Phase 1A local-only preparation. No questions, credentials or provider required."""
 
-from contextlib import closing
 import hashlib
 import json
 import os
@@ -15,12 +14,10 @@ from code_harness.graph import build_index
 from code_harness.graph.files import ALLOWED, allowed
 from scripts.check_publish_hygiene import findings
 from .b0_deeptutor import native_b0, supported_path
-from .datasets.validate_dataset import CLONES, PINS, ROOT
+from .datasets.validate_dataset import CLONES, PINS
 from .evolution.blind_lock import require_blind
 from .scoring.judges import Sampling
 
-LEGACY = ROOT / ".cache/stage3a_canary"
-CANARY = ROOT / ".cache/stage3a_v2"
 MODEL = "deepseek-flash"
 
 
@@ -88,13 +85,12 @@ def prepare_tree(split, folder):
 
 
 class CachedMiniLM(LocalMultilingualEmbedder):
-    """Cache exact inputs during ingestion. Keep both cold builds independent."""
+    """Cache exact inputs during ingestion only, within one split."""
 
-    def __init__(self, folder, *, graph=False):
+    def __init__(self, folder):
         super().__init__()
         self.indexing = True
-        name = "graph-embeddings-minilm-l12.sqlite" if graph else "embeddings-minilm-l12.sqlite"
-        self.db = sqlite3.connect(folder / name, check_same_thread=False)
+        self.db = sqlite3.connect(folder / "embeddings-minilm-l12.sqlite", check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS vectors(k BLOB PRIMARY KEY, v BLOB NOT NULL)")
 
     def embed(self, texts):
@@ -172,18 +168,3 @@ def native(folder, clean, pins, embedder, client, price, *, max_rounds=1):
         embedder=embedder,
         max_rounds=max_rounds,
     )
-
-
-def prepare_canary():
-    from types import SimpleNamespace
-
-    clean, pins = prepare_tree("dev", CANARY)
-    encoder = CachedMiniLM(CANARY)
-    # Embeddings are local. Ingestion has no chat transport or credentials.
-    offline = SimpleNamespace(base_url="https://api.deepseek.com")
-    with closing(encoder.db), native(CANARY, clean, pins, encoder, offline, None) as kb:
-        print("B0 indexed", kb.audit["loaded"], flush=True)
-    encoder = CachedMiniLM(CANARY, graph=True)
-    with closing(encoder.db):
-        index = graph_index(CANARY, "dev", clean, pins, encoder)
-    print("Graph indexed", len(index.sparse.chunks), flush=True)

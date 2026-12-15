@@ -1,21 +1,18 @@
 # Phase 1A 评测交接
 
-2026-12-15 · codex · Stage 3A.2。Gate 3A 待复审，正式看板保持 PENDING_RUN。复核仅运行下节离线命令。保留旧账本、索引与新目录，禁止重复付费。
+Gate 3A 待独立复审。正式看板保持 `PENDING_RUN`。[试跑报告](../docs/STAGE3A_CANARY_REPORT.md)记录了 B0 四题未完成的问题。当前只做离线复核，禁止启动 Stage 3B。
 
-## Stage 3A.2 离线复核
+## 离线复核
 
-在本工作树根运行。模型、原生端口、历史和当前两套 Dev 缓存均需保留。第一条命令只重算脱敏汇总。第二条比较旧 M3 轨迹与当前 MiniLM 检索，不调用生成或评委。单测使用本地权重、模拟回复及临时目录。四项会加载真实盲测样本的测试必须排除。
+在仓库根目录启用 Python 3.12 统一环境，需含 FastEmbed、上游 LlamaIndex、RAGAS、DeepEval、Tree-sitter 及对应语法包。将 `LOCAL_EMBEDDING_DIR` 指向已备好的 [MiniLM ONNX 权重](../docs/adr/ADR-003-llm-local-embedding-and-eval-compat.md)。原生测试走本机回环和模拟回复。以下命令排除四项读取真实 Holdout 的测试，无需凭据。
 
 ```sh
 (
   set -eu
   umask 077
-  export PATH="$PWD/.cache/stage3a_canary/venv/bin:$PATH"
-  export LOCAL_EMBEDDING_DIR="$PWD/.cache/s0/multilingual-minilm"
+  export LOCAL_EMBEDDING_DIR="${LOCAL_EMBEDDING_DIR:-$PWD/.cache/s0/multilingual-minilm}"
   export PYTHON_DOTENV_DISABLED=1 HF_HUB_OFFLINE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
   export DEEPEVAL_DISABLE_DOTENV=1 DEEPEVAL_TELEMETRY_OPT_OUT=1 RAGAS_DO_NOT_TRACK=true
-  python -m eval_suite.canary_summary
-  python -m eval_suite.offline_canary
   python -m pytest -q -p no:cacheprovider tests eval_suite/tests/test_judges.py \
     --deselect='tests/test_golden_dataset.py::test_locked_questions[holdout]' \
     --deselect=tests/test_golden_dataset.py::test_pinned_source_audit \
@@ -24,42 +21,29 @@
 )
 ```
 
-- **B0** 原试跑每题仅一次生成。3A.2 允许最多三次生成，中间每轮只允许对当前知识库执行至多三次本地 `rag` 查询。上一轮已结算且新检索有内容，才允许预留下一轮费用。末轮不提供工具，拦截违规调用后抛出未完成异常。仅 Dev 试跑保留非空可见原文用于诊断，标记 `incomplete=true` 和 `passed=false`。正式评测仍中止。禁止会话标题额外调用。
-- **B1 / B2** 以 BM25 和向量的名次融合，按同名定义数折减符号加分，区分测试与实现。B1 仍取前三块。B2 分开核对中英文线索和语义匹配，弱证据触发扩展，历史与现状比较走冲突审计。默认最多 12 个图节点和 3 步本地工具。原有证据阈值、逐行校验、冲突双侧引用要求和业务提示保持不变。
-- **解读** `prior_path_symbol_hits` 只能在历史片段核对路径与符号。`current_span_symbol_hits` 还要求目标符号出现在实际可见片段与标注行区间的交集内。标注只用于检索后的核验。位置从 1 起算，缺失记 null。C4 无黄金节点。B2 的 `evidence_gate` 只表示检索证据是否过门，不能推断模型最终回答、引用有效性、拒答率或得分。
-- **诊断** 本轮 Dev 生成在私有缓存 `drafts/` 单独保存模型拒答标记、门控原因及通过隐私检查的可见草稿，命中隐私检查的草稿仅保留诊断。拒绝的正文不进入评委或报告。旧 B2 没有保存门控前草稿，无法事后复原。
+可另用 `python -m eval_suite.wiring --micro` 验证预留失败。该命令只在 `.cache/stage3b/` 创建独立的 `micro.sqlite` 和 `micro.json`，以 0.0001 USD 上限触发 `BUDGET_EXCEEDED`。应看到派发、费用、账单数均为零。已有微额账本时会拒绝重复创建。正式入口无需这份证明。
 
-## Stage 2C 离线复验（含盲测数据校验，Stage 3A 期间禁止执行）
+## Stage 3B 正式入口（需另行放行）
+
+仅在 Gate 3A 通过、实跑和预算均获明确授权后使用。新工作树需要上述依赖和模型、可用的固定版本仓库或拉取权限，以及由运行环境安全注入的 DeepSeek 凭据。索引和查询不会下载模型。无需复制任何试跑缓存、账本或摘要。
 
 ```sh
-python3 eval_suite/datasets/validate_dataset.py
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest tests/test_contracts.py tests/test_golden_dataset.py tests/test_eval_evolution.py -v
-# 以下两条用 Stage 0 统一环境和已缓存的官方 ONNX 文件
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest eval_suite/tests -v
-python -m eval_suite.tests.native_probe .cache/s0/multilingual-minilm
+python -m eval_suite.wiring --stage3b-approved --max-cost-usd "${APPROVED_CAP_USD:?需指定已批准的本次预算}"
 ```
 
-数据集从固定版本的文档、使用说明与源码行为逐条整理。校验器对原始 JSONL 字节验 SHA-256，在 `data/cloned_repos/<仓库短名>` 核对 HEAD，直接读取 Git 提交中的行区间并执行不区分大小写的固定字符串反查。反查排除二进制和敏感文件范围。缺仓显示 SKIPPED，不能当作源码已核实。数据审计独立于运行期，仅 `evolution/gate.py` 在盲跑进程中加载 Holdout。
+- 预算按美元计，须满足 `0 < cap <= 5.0`。调用方负责核对历史支出并传入本次可用额度。程序不自动扣除试跑费用。两个仓库和所有进程共用新建的 `.cache/stage3b/ledger.sqlite`。每次先按 1,048,576 个输入和 4,096 个输出的峰时费率预留，再按服务端时间和用量结算。余额不足时停止派发。已有正式账本会阻止重跑，出现未结算账单时保留现场并先核账。
+- `run_full` 调用 `runner.run_suite(Factory(FULL), "phase1a", directory=ROOT / "reports")`。`Factory` 只携带公开配置。Dev 和 Holdout 在各自子目录构建快照、图索引、原生知识库和向量缓存，分别创建客户端。保留各自的 `native/embedding-port`，端口参与原生索引签名。盲测仅由 `evolution/gate.py` 在隔离子进程加载，只回传校验过的聚合指标。
+- `prepare_tree` 将实际文件与锁定版本逐一核对。B0 和图索引共用过滤后的文件清单。MiniLM 为 384 维，入库缓存按输入哈希复用，查询绕过缓存。图索引 v2 通过 `dense_ids.npy` 将稠密向量映射回 BM25 块。
+- 所有档位使用同一问题模板和 `deepseek-flash`，关闭 thinking，temperature 0、top_p 1、seed 42。B0 使用原生 LlamaIndex 512/50 分块、K=5 和向量/BM25 单查询 RRF。每题独立启动 CLI，最多三轮生成。中间每轮最多三次当前知识库的只读 `rag` 查询，结算且检索命中后才能开启下一轮。末轮不提供工具，多轮中出现被拦截的调用会中止评测。
+- B1 融合稀疏和稠密名次，按同名定义数折减符号加分，校验时合并正文和结构化引用。B2 加入图检索、路由、证据门和行级引用校验。B3 应用候选策略。Dev 在私有 `drafts/` 保留门控诊断，草稿通过隐私检查才留存。被拒绝的正文不交评委、不写正式报告。
+- 可回答题通过 `single_call_judge` 用一份结构化判词计算要点覆盖、RAGAS 忠实度和 DeepEval 任务完成度，C4 不请求评委。评审与生成分开记账。缺失计量或判词无效时中止，禁止自动重试。
 
-微型探针使用两个本地源码文件、上游原生入库和聊天、本机 MiniLM 与固定的离线响应桩。探针不会写入真实报告。
+## 结果与门控
 
-## Stage 3 接线
+每档重复三次，标准差取三次整轮均分的样本标准差。逐题逐次与基线配对，绝对差不超过 1e-12 计平。单题费用和耗时汇总执行器各步，P95 使用最近秩。C4 违规按每次执行计。Dev 的 `passed` 仅供展示，要求主分至少 0.7、拒答符合预期、无无效引用和确定性失败标签。
 
-从受 `if __name__ == "__main__"` 保护的入口调用 `runner.run_suite(factory, run_id, directory)`。目录默认 `reports/`。提供可由 spawn 导入的顶层上下文管理器 `factory(split)`，在进程内构建并释放 `runner.Runtime`。Dev 与 Holdout 的索引、会话、日志、缓存及客户端分开。工厂只能接收切分名和公开配置，禁止捕获问题、答案、凭据或可用于回传样本的共享对象。盲锁隔离的是受信任的评测回调，不提供对恶意 Python 插件的系统级沙箱。
+三轮候选仅用身份核对过的 Dev 证据生成。按 ADR-002 七项硬条件决定晋升，仅 `PROMOTED` 更新当前策略。最终 B3 独立复测。缺少可归因失败或凑不齐三个不同真实失败案例时中止并复审契约。报告整组通过 Pydantic 和 JSON Schema 后才写入 `reports/`，其中 `traces.jsonl` 含 Dev 候选和最终运行，`summary.json` 只统计最终对照，`evolution.json` 记录三轮提案与判决。
 
-- `Runtime.backends` 以 B0、B1、B2、B3 为键。回调接收无标注的 `Request`，统一使用 `prompt`、`sampling.options()` 和同一份已过滤文件清单，返回 `Answer`。为有图的系统提供真实子图，为文本块提供 `(相对路径, 召回文本)`。所有系统都要提供实际上下文、原始引用、无法解析的引用条数及逐步计量。B1 隔离代码感知分块与精确符号匹配，B2 加图和路由，B3 将 `request.policy` 应用到 B2 的路由配置与 SOP。只有 PROMOTED 才更新当前策略。
-- B0 用 `b0_deeptutor.native_b0(snapshot, files, sampling, client, onnx_dir, price)` 上下文。传入经过安全审查的快照、相对文件名、已注入的 DeepSeek 客户端、本地权重目录和将单次服务端 usage 换算为美元的函数。原文按相对路径暂存，原生 LlamaIndex 使用 512/50、K=5、向量与 BM25 单查询 RRF。每次聊天启独立 CLI 进程，时延含启动时间。固定检索在 Trace 中映射为 FAST_SINGLE_HOP。通过 `backend.audit` 核查实际加载与跳过、耗时、超时、截断、工具调用、检索次数及 BM25 降级。Holdout 审计不得将原始路径或明细回传给提案端。
-- `Runtime.verify` 使用 `scoring.verifier.pinned_verifier(split, clone, files)` 或合并后的同口径 2A 校验器。各档共用 `scoring.judges.build_judge(DeepSeekJSON(client, sampling, record_usage), onnx_dir)`。Judge 用量单独记账。外部评委只对可回答题评判要点与忠实度，其他诊断项不改变 ADR-002 权重。无上下文时忠实度记零。模型返回非有限分数或缺失计量时中止。
-- 盲跑只通过受限 JSON 管道回传汇总。提案只接收身份已核对的 Dev 证据。三个候选轮次各自保留前后策略、候选均值与判决，失败分布来自提案前的 Dev 运行。最终 B3 用已通过门控的策略独立复测。若无可归因的失败或凑不齐三个不同的真实失败案例，停止并提请契约复审，不填占位案例。
+## Stage 2C 数据审计
 
-每档跑三遍。标准差取三次整轮均分的样本标准差，逐题重复均分与基线配对，绝对差不超过 1e-12 计平。单题费用及耗时汇总执行器各步，P95 使用最近秩。C4 违规按每次执行计，门控使用同分母的盲跑成本与时延。Dev 的 passed 仅用于展示，要求主分至少 0.7、拒答符合预期、无无效引用和确定性失败标签。晋升只使用 ADR-002 的七项硬条件。报告写入前整组通过 Pydantic 与 JSON Schema，`traces.jsonl` 含 Dev 的候选与最终运行，`summary.json` 只统计最终对照档位。
-
-## Stage 3A.2 首次执行记录
-
-以下步骤仅供核对 [试跑报告](../docs/STAGE3A_CANARY_REPORT.md)，本轮结束后不再派发。Python 3.12 环境含 FastEmbed 0.9.1、上游 LlamaIndex、RAGAS、DeepEval 和五种 Tree-sitter 语法包。
-
-1. 仅预备模型时允许下载。运行 `python scripts/stage0_embedding.py sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`，将独立进程的 JSON 保存为 `.cache/stage3a_v2/benchmark.json`。默认权重目录 `.cache/s0/multilingual-minilm`，仅用 CPU、批大小 64。索引与查询禁用网络下载，缺权重即报错。量化模型输入截断为 128 tokens，B0 原生 512/50 分块、K=5 和单查询 RRF 保持不变。
-2. 新工作目录 `.cache/stage3a_v2/`。离线入口 `python -m eval_suite.wiring --prepare-canary` 顺序调用同一套 B0 和图索引函数。本次计时分两进程，分别从空的 `embeddings-minilm-l12.sqlite` 和 `graph-embeddings-minilm-l12.sqlite` 开始。查询跳过入库缓存。图索引 v2 使用 `dense_ids.npy` 映射回原始 BM25 块。保留 `native/embedding-port`，端口参与原生索引签名。
-3. `python -m eval_suite.wiring --micro` 在无凭据、无传输的进程中验证熔断。四题入口 `--canary` 只在授权子进程内注入客户端，子上限 0.25 USD。完整请求 UTF-8 序列化最多 128 KiB，超过即拦截。每次按 524,288 个峰时未命中输入及 4,096 输出预留 0.1622016 USD。按服务端时间和用量逐次结算，未完成账单或缺失输出时禁止重发。基础 21 笔以外仅允许 B0 连续的第二、三轮。
-4. 仅四个 Dev ID、B0–B2、一次重复。模型固定为 `deepseek-flash`，关闭 thinking，temperature 0、top_p 1、seed 42。B1 正文引用与结构化数组合并后校验。B2 证据不足仍计草稿成本。C1–C3 每格一次联合结构化判词，RAGAS Faithfulness 与 DeepEval TaskCompletionMetric 共用，C4 不请求评委。
-5. 3B 需另行批准，扣除两轮 3A 开销后才能设置新上限。全量入口保留整窗口峰值预留、三次重复、三轮候选门控和按切分隔离的缓存。仅全量入口可写正式报表。
+`eval_suite/datasets/validate_dataset.py` 独立检查 JSONL 字节摘要、固定仓库版本、证据行及负例。该审计会加载真实 Holdout，盲锁期间禁止运行。缺仓显示 SKIPPED，不能视为已核实源码。

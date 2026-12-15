@@ -116,12 +116,7 @@ def stage_snapshot(root, files, raw):
 
 
 class IncompleteNativeTurn(RuntimeError):
-    """A blocked operation is a failure. Preserve paid output for Dev diagnostics."""
-
-    def __init__(self, answer, blocked):
-        super().__init__("native tool request blocked, incomplete turn")
-        self.answer = answer
-        self.blocked = blocked
+    """A blocked tool request cannot count as a completed multi-round answer."""
 
 
 class NativeB0:
@@ -241,7 +236,9 @@ class NativeB0:
                     remaining -= len(content) + 2
                 retrieved.append((path, content))
         claims, malformed = parse_claims(text)
-        answer = Answer(
+        if self.max_rounds > 1 and result.get("blocked_tool_calls"):
+            raise IncompleteNativeTurn("native tool request blocked, incomplete turn")
+        return Answer(
             text=text,
             abstained=text.strip().startswith("ABSTAIN"),
             route_type="FAST_SINGLE_HOP",
@@ -252,9 +249,6 @@ class NativeB0:
             contexts=tuple(t for _, t in retrieved),
             retrieved=tuple(retrieved),
         )
-        if self.max_rounds > 1 and result.get("blocked_tool_calls"):
-            raise IncompleteNativeTurn(answer, result["blocked_tool_calls"])
-        return answer
 
 
 @contextmanager

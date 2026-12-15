@@ -76,7 +76,6 @@ class Runtime:
 class Evaluation:
     rows: list[Observation] = field(default_factory=list)
     dev: list[DevEvidence] = field(default_factory=list)
-    details: list[dict] = field(default_factory=list)
 
 
 def _hit(gold, answer):
@@ -114,26 +113,21 @@ def _score(runtime, req, q, answer):
             ragas_faithfulness=judgment.ragas_faithfulness,
         )
     score = sample_score(q.kind, abstained=answer.abstained, fabricated_citations=failed, **terms)
-    return score, citations, recall, failed, terms
+    return score, citations, recall, failed
 
 
-def evaluate(runtime, items, baseline, policy, run_id="blind", phase="final", *, repeats=REPEATS):
+def evaluate(runtime, items, baseline, policy, run_id="blind", phase="final"):
     items = tuple(items)
     if any(q.split != "dev" for q in items):
         require_blind()
-    if repeats != REPEATS and not (
-        repeats == 1 and phase == "canary" and baseline in ("B0", "B1", "B2")
-        and all(q.split == "dev" for q in items)
-    ):
-        raise ValueError("single repeat is restricted to Dev canary")
     result = Evaluation()
-    for repeat in range(1, repeats + 1):
+    for repeat in range(1, REPEATS + 1):
         for q in items:
             req = Request(q.repo_id, q.commit_sha, q.query, runtime.sampling, policy)
             answer = runtime.backends[baseline](req)
             if not answer.usage or not answer.text.strip() or answer.malformed_citations < 0:
                 raise ValueError("incomplete backend response")
-            score, citations, recall, failed, terms = _score(runtime, req, q, answer)
+            score, citations, recall, failed = _score(runtime, req, q, answer)
             result.rows.append(
                 Observation(
                     **score.model_dump(),
@@ -173,7 +167,6 @@ def evaluate(runtime, items, baseline, policy, run_id="blind", phase="final", *,
                 if classify(evidence):
                     trace.passed = False
                 result.dev.append(evidence)
-                result.details.append(terms)
     return result
 
 
