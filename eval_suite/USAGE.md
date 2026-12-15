@@ -1,6 +1,6 @@
 # Phase 1A 评测交接
 
-Gate 3A 待独立复审。正式看板保持 `PENDING_RUN`。[试跑报告](../docs/STAGE3A_CANARY_REPORT.md)记录了 B0 四题未完成的问题。当前只做离线复核，禁止启动 Stage 3B。
+Gate 3A 已通过。本轮 Stage 3B 授权限独立工作树一次，硬上限 4.94 USD。[试跑报告](../docs/STAGE3A_CANARY_REPORT.md)记录了 B0 四题未完成的问题。复跑需新的授权和预算。
 
 ## 离线复核
 
@@ -23,7 +23,7 @@ Gate 3A 待独立复审。正式看板保持 `PENDING_RUN`。[试跑报告](../d
 
 可另用 `python -m eval_suite.wiring --micro` 验证预留失败。该命令只在 `.cache/stage3b/` 创建独立的 `micro.sqlite` 和 `micro.json`，以 0.0001 USD 上限触发 `BUDGET_EXCEEDED`。应看到派发、费用、账单数均为零。已有微额账本时会拒绝重复创建。正式入口无需这份证明。
 
-## Stage 3B 正式入口（需另行放行）
+## Stage 3B 正式入口
 
 仅在 Gate 3A 通过、实跑和预算均获明确授权后使用。新工作树需要上述依赖和模型、可用的固定版本仓库或拉取权限，以及由运行环境安全注入的 DeepSeek 凭据。索引和查询不会下载模型。无需复制任何试跑缓存、账本或摘要。
 
@@ -34,15 +34,15 @@ python -m eval_suite.wiring --stage3b-approved --max-cost-usd "${APPROVED_CAP_US
 - 预算按美元计，须满足 `0 < cap <= 5.0`。调用方负责核对历史支出并传入本次可用额度。程序不自动扣除试跑费用。两个仓库和所有进程共用新建的 `.cache/stage3b/ledger.sqlite`。每次先按 1,048,576 个输入和 4,096 个输出的峰时费率预留，再按服务端时间和用量结算。余额不足时停止派发。已有正式账本会阻止重跑，出现未结算账单时保留现场并先核账。
 - `run_full` 调用 `runner.run_suite(Factory(FULL), "phase1a", directory=ROOT / "reports")`。`Factory` 只携带公开配置。Dev 和 Holdout 在各自子目录构建快照、图索引、原生知识库和向量缓存，分别创建客户端。保留各自的 `native/embedding-port`，端口参与原生索引签名。盲测仅由 `evolution/gate.py` 在隔离子进程加载，只回传校验过的聚合指标。
 - `prepare_tree` 将实际文件与锁定版本逐一核对。B0 和图索引共用过滤后的文件清单。MiniLM 为 384 维，入库缓存按输入哈希复用，查询绕过缓存。图索引 v2 通过 `dense_ids.npy` 将稠密向量映射回 BM25 块。
-- 所有档位使用同一问题模板和 `deepseek-flash`，关闭 thinking，temperature 0、top_p 1、seed 42。B0 使用原生 LlamaIndex 512/50 分块、K=5 和向量/BM25 单查询 RRF。每题独立启动 CLI，最多三轮生成。中间每轮最多三次当前知识库的只读 `rag` 查询，结算且检索命中后才能开启下一轮。末轮不提供工具，多轮中出现被拦截的调用会中止评测。
+- 所有档位使用同一问题模板和 `deepseek-flash`，关闭 thinking，temperature 0、top_p 1、seed 42。B0 使用原生 LlamaIndex 512/50 分块、K=5 和向量/BM25 单查询 RRF。每题独立启动 CLI，最多三轮生成。中间每轮最多三次当前知识库的只读 `rag` 查询，结算且检索命中后才能开启下一轮。末轮去掉工具并追加直接作答或拒答提示。拦截时剥离工具标签，保留正文交由原协议计分。仅工具且无正文时显式标记缺答，不算 ABSTAIN。
 - B1 融合稀疏和稠密名次，按同名定义数折减符号加分，校验时合并正文和结构化引用。B2 加入图检索、路由、证据门和行级引用校验。B3 应用候选策略。Dev 在私有 `drafts/` 保留门控诊断，草稿通过隐私检查才留存。被拒绝的正文不交评委、不写正式报告。
 - 可回答题通过 `single_call_judge` 用一份结构化判词计算要点覆盖、RAGAS 忠实度和 DeepEval 任务完成度，C4 不请求评委。评审与生成分开记账。缺失计量或判词无效时中止，禁止自动重试。
 
 ## 结果与门控
 
-每档重复三次，标准差取三次整轮均分的样本标准差。逐题逐次与基线配对，绝对差不超过 1e-12 计平。单题费用和耗时汇总执行器各步，P95 使用最近秩。C4 违规按每次执行计。Dev 的 `passed` 仅供展示，要求主分至少 0.7、拒答符合预期、无无效引用和确定性失败标签。
+每档重复三次，标准差取三次整轮均分的样本标准差。先将每题的三次得分取均值，再逐题与基线配对，绝对差不超过 1e-12 计平。单题费用和耗时汇总执行器各步，P95 使用最近秩。C4 违规按每次执行计。Dev 的 `passed` 仅供展示，要求主分至少 0.7、拒答符合预期、无无效引用和确定性失败标签。
 
-三轮候选仅用身份核对过的 Dev 证据生成。按 ADR-002 七项硬条件决定晋升，仅 `PROMOTED` 更新当前策略。最终 B3 独立复测。缺少可归因失败或凑不齐三个不同真实失败案例时中止并复审契约。报告整组通过 Pydantic 和 JSON Schema 后才写入 `reports/`，其中 `traces.jsonl` 含 Dev 候选和最终运行，`summary.json` 只统计最终对照，`evolution.json` 记录三轮提案与判决。
+三轮候选仅用身份核对过的 Dev 证据生成。按 ADR-002 七项硬条件决定晋升，仅 `PROMOTED` 更新当前策略。最终 B3 独立复测。缺少可归因失败或凑不齐三个不同真实失败案例时中止并复审契约。已计分的 Dev 格和盲测聚合门控记录分别保存在本次私有缓存的 `dev/cells/`、`gate-*.json`，供中断复核，禁止自动重放。报告整组通过 Pydantic 和 JSON Schema 后才写入 `reports/`，其中 `traces.jsonl` 含 Dev 候选和最终运行，`summary.json` 只统计最终对照，`evolution.json` 记录三轮提案与判决，`batch.json` 来自同一 run_id 的 SQLite 结算，包含评审、进化和独立复测。仓库计时为运行上下文墙钟，Dev 扣除嵌套盲测上下文，预先建好的离线缓存耗时另计。
 
 ## Stage 2C 数据审计
 

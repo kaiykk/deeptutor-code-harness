@@ -8,17 +8,22 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from time import monotonic
 from uuid import uuid4
 
 from code_harness.batch.ledger import Ledger
 from code_harness.executor import DeepSeekApiExecutor
-from code_harness.router import HarnessPolicy as RoutingPolicy, gate_generation, retrieve
+from code_harness.router import (
+    HarnessPolicy as RoutingPolicy,
+    gate_generation,
+    retrieve,
+)
 from code_harness.verifier import verify_citation
 from . import runner
 from .b0_deeptutor import NativeB0, parse_claims
 from .billing import Meter, client, micro_breaker, stage_cap, start_ledger
 from .datasets.validate_dataset import PINS, ROOT, Evidence
-from .evolution.blind_lock import require_blind
+from .evolution.blind_lock import require_blind, require_dev
 from .indexing import MODEL, CachedMiniLM, graph_index, native, prepare_tree
 from .scoring.judges import DeepSeekJSON, Sampling, single_call_judge
 
@@ -143,15 +148,41 @@ def invoke(meter, role, fn, *args):
     return value
 
 
+def checkpoint_dev(folder, evidence, observation):
+    """Keep completed Dev cells on a gate failure without publishing partial reports."""
+    trace = evidence.trace
+    require_dev(trace)
+    directory = folder / "cells"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    save(
+        directory / (sha256(trace.trace_id.encode()).hexdigest() + ".json"),
+        dict(
+            trace=trace.model_dump(),
+            observation=observation.model_dump(),
+            recall=evidence.recall,
+            invalid_citations=evidence.invalid_citations,
+        ),
+    )
+
+
 @contextmanager
 def runtime(folder, ledger_path, split):
     if split != "dev":
         require_blind()
+    start = monotonic()
     clean, pins = prepare_tree(split, folder)
     sampling = Sampling(model=MODEL)
     encoder = CachedMiniLM(folder)
-    with closing(encoder.db), closing(Ledger(ledger_path)) as ledger, client() as provider:
-        meter = Meter(ledger, PINS[split]["repo_id"], provider)
+    with (
+        closing(encoder.db),
+        closing(Ledger(ledger_path)) as ledger,
+        client() as provider,
+    ):
+        rid = PINS[split]["repo_id"]
+        first = ledger.get(rid)["checkpoint"] == "PENDING"
+        if first:
+            ledger.update(rid, checkpoint="CLONED")
+        meter = Meter(ledger, rid, provider)
         index = graph_index(folder, split, clean, pins, encoder)
         executor = DeepSeekApiExecutor(client=meter, model=MODEL, pricing=meter)
         call = DeepSeekJSON(meter, sampling, lambda _: None, retry=False)
@@ -165,12 +196,27 @@ def runtime(folder, ledger_path, split):
                 backends[baseline] = partial(
                     graph_answer, index, clean, executor, baseline, record=record
                 )
-            yield runner.Runtime(
+            if first:
+                ledger.update(rid, checkpoint="INDEXED")
+                ledger.update(rid, checkpoint="TASKS_READY")
+            # Dev stays open while the synchronous blind child runs. Subtract its time.
+            other = PINS["holdout"]["repo_id"]
+            prior = ledger.get(other)["elapsed_ms"]
+            session = runner.Runtime(
                 {b: partial(answer_for_scoring, meter, b, fn) for b, fn in backends.items()},
                 partial(verified, index, clean),
                 partial(invoke, meter, "judge", judge),
                 sampling,
+                checkpoint=partial(checkpoint_dev, folder) if split == "dev" else None,
             )
+            try:
+                yield session
+            finally:
+                nested = ledger.get(other)["elapsed_ms"] - prior if split == "dev" else 0
+                elapsed = ledger.get(rid)["elapsed_ms"] + (monotonic() - start) * 1000 - nested
+                ledger.update(rid, elapsed_ms=elapsed)
+                if split == "dev" and hasattr(kb, "audit"):
+                    save(folder / "b0-audit.json", kb.audit)
 
 
 @dataclass(frozen=True)
@@ -183,11 +229,50 @@ class Factory:
     def __call__(self, split):
         return runtime(self.folder / split, self.folder / "ledger.sqlite", split)
 
+    def checkpoint_gate(self, record, before, after):
+        save(
+            self.folder / f"gate-{record.round}.json",
+            dict(proposal=record.model_dump(), before=before.model_dump(), after=after.model_dump()),
+        )
+
+    def finish_batch(self):
+        """Only called after both final split evaluations and all three decisions."""
+        from decimal import Decimal
+
+        with closing(Ledger(self.folder / "ledger.sqlite")) as ledger:
+            db = ledger.db
+            run = db.execute("SELECT * FROM run").fetchone()
+            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or run["stop_reason"]:
+                raise RuntimeError("batch ledger halted or corrupt")
+            total = Decimal(0)
+            for pin in PINS.values():
+                rid = pin["repo_id"]
+                row = ledger.get(rid)
+                charges = db.execute("SELECT actual, result FROM charges WHERE repo_id=?", (rid,))
+                spent = Decimal(0)
+                for actual, result in charges:
+                    if actual is None or not result or json.loads(result)["cost_usd"] != actual:
+                        raise RuntimeError("unsettled or mismatched charge")
+                    spent += Decimal(str(actual))
+                if (
+                    row["checkpoint"] != "TASKS_READY"
+                    or not spent
+                    or spent != Decimal(str(row["cost_usd"]))
+                ):
+                    raise RuntimeError("incomplete repository ledger")
+                total += spent
+            if total != Decimal(str(run["used"])) or total > Decimal(str(run["cap"])):
+                raise RuntimeError("batch budget mismatch")
+            for pin in PINS.values():
+                for stage in ("EVALUATED", "DIAGNOSED", "DONE"):
+                    ledger.update(pin["repo_id"], checkpoint=stage)
+            return ledger.summary()
+
 
 def run_full(cap):
     """Use the caller-approved Stage 3B budget across both isolated splits."""
-    start_ledger(FULL / "ledger.sqlite", cap)
-    return runner.run_suite(Factory(FULL), "phase1a", directory=ROOT / "reports")
+    run_id = start_ledger(FULL / "ledger.sqlite", cap)
+    return runner.run_suite(Factory(FULL), run_id, directory=ROOT / "reports")
 
 
 def main():

@@ -1,6 +1,6 @@
 """Deterministic callbacks only. Nothing here publishes to reports/."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 import json
 import multiprocessing
@@ -402,3 +402,29 @@ def test_direct_holdout_in_parent_rejected():
 
     with pytest.raises(PermissionError):
         _blind_run("metrics", offline, "B2", HarnessPolicy())
+
+
+def test_four_reports_with_offline_dev_and_aggregate_stub(tmp_path, monkeypatch):
+    import eval_suite.runner as runner
+    import eval_suite.evolution.gate as gate
+    from eval_suite import billing, wiring
+    from code_harness.contracts import BatchSummary
+    from code_harness.batch.ledger import Ledger
+
+    run_id = billing.start_ledger(tmp_path / "ledger.sqlite", 4.94)
+    with closing(Ledger(tmp_path / "ledger.sqlite")) as ledger:
+        batch = ledger.summary()
+    monkeypatch.setattr(offline, "finish_batch", lambda: batch, raising=False)
+    monkeypatch.setattr(runner, "evaluate_holdout_blind", lambda *a: metrics())
+    monkeypatch.setattr(gate, "evaluate_holdout_blind", lambda *a: metrics())
+    monkeypatch.setattr(runner, "_isolated", lambda *a, **kw: [])
+    monkeypatch.setattr(offline, "checkpoint_gate", wiring.Factory(tmp_path).checkpoint_gate,
+                        raising=False)
+    out = tmp_path / "out"
+    summary, history = run_suite(offline, run_id, out)
+    assert summary.run_id == history.run_id == run_id
+    assert len(list(tmp_path.glob("gate-*.json"))) == 3
+    assert {p.name for p in out.iterdir()} == {
+        "traces.jsonl", "summary.json", "evolution.json", "batch.json"
+    }
+    assert BatchSummary.model_validate_json((out / "batch.json").read_bytes()) == batch

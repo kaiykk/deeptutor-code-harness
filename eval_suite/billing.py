@@ -53,7 +53,7 @@ def start_ledger(path: Path, cap: float):
         for s in ("dev", "holdout")
     ]
     with closing(Ledger(path)) as ledger:
-        ledger.start(Manifest(max_cost_usd=cap, timeout_sec=86400, repos=repos), resume=False)
+        return ledger.start(Manifest(max_cost_usd=cap, timeout_sec=86400, repos=repos), resume=False)
 
 
 def client():

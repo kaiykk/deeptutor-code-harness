@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-**2026-12-15 · codex · STAGE_3B_IN_PROGRESS**。Gate 3A 已放行，分支 `kaiykk/s3b-full-benchmark-codex` 认领 B0 末轮修复、两仓真跑、四视图验收及实验卡。预算上限 4.94 USD，盲测只经隔离门控。B0 末轮终止提示、工具拦截审计与非致命返回已在 `eval_suite/` 和 `tests/test_phase1a_wiring.py` 落地，203 项通过、4 项真实盲测依赖排除（LOCALLY_VERIFIED）。下一步接通批次报告与账本检查，未推送。
+**2026-12-15 · codex · STAGE_3B_IN_PROGRESS**。Gate 3A 已放行，分支 `kaiykk/s3b-full-benchmark-codex` 认领 B0 末轮修复、两仓真跑、四视图验收及实验卡。预算上限 4.94 USD，盲测只经隔离门控。B0 末轮终止提示、工具拦截审计与非致命返回已在 `eval_suite/` 和 `tests/test_phase1a_wiring.py` 落地，203 项通过、4 项真实盲测依赖排除（LOCALLY_VERIFIED）。补齐 `eval_suite/wiring.py` 与 `runner.py` 批次结算、四份输出和私有断点。扩展后离线 205 项通过、4 项排除，原空态与预览 E2E 3 项通过，端口已关闭（LOCALLY_VERIFIED）。下一步等待 Dev 原生索引核验后正式运行，未推送。
 
 ## 上一阶段
 

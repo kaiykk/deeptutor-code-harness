@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from jsonschema import Draft202012Validator
 
 from code_harness.contracts import (
+    BatchSummary,
     Citation,
     EvalSummary,
     EvolutionHistory,
@@ -70,6 +71,7 @@ class Runtime:
     judge: Callable[..., Judgment]
     sampling: Sampling = Sampling()
     tagger: Callable | None = None
+    checkpoint: Callable | None = None
 
 
 @dataclass
@@ -167,6 +169,8 @@ def evaluate(runtime, items, baseline, policy, run_id="blind", phase="final"):
                 if classify(evidence):
                     trace.passed = False
                 result.dev.append(evidence)
+                if runtime.checkpoint:
+                    runtime.checkpoint(evidence, result.rows[-1])
     return result
 
 
@@ -202,6 +206,8 @@ def _evolve(runtime, factory, items, initial, run_id):
         traces.extend(e.trace for e in trial.dev)
         current, proposed = sample_means(active.rows), sample_means(trial.rows)
         record, after = gate_candidate(factory, candidate, current, proposed, before)
+        if hasattr(factory, "checkpoint_gate"):
+            factory.checkpoint_gate(record, before, after)
         proposals.append(record)
         rounds.append(
             Round(
@@ -257,16 +263,25 @@ def run_suite(factory, run_id: str, directory=Path("reports")):
         if group.category == "ALL" and max(group.B0.std, group.B2.std, group.B3.std) > 0.03:
             raise RuntimeError("ADR-002 requires a larger pilot before evolution")
     summary = EvalSummary(**REAL, run_id=run_id, groups=groups)
-    write_reports(directory, summary, traces, history)
+    batch = factory.finish_batch() if hasattr(factory, "finish_batch") else None
+    write_reports(directory, summary, traces, history, batch)
     return summary, history
 
 
 def write_reports(
-    directory: Path, summary: EvalSummary, traces: list[TraceRecord], history: EvolutionHistory
+    directory: Path,
+    summary: EvalSummary,
+    traces: list[TraceRecord],
+    history: EvolutionHistory,
+    batch: BatchSummary | None = None,
 ):
     """Validate the whole generation before replacing any file."""
     validator = Draft202012Validator(json.loads((ROOT / "contracts/schemas.json").read_text()))
-    for obj in (summary, *traces, history):
+    outputs = {"traces.jsonl": traces, "evolution.json": [history]}
+    if batch is not None:
+        outputs["batch.json"] = [batch]
+    outputs["summary.json"] = [summary]
+    for obj in (item for records in outputs.values() for item in records):
         data = obj.model_dump()
         type(obj).model_validate(data)
         validator.validate(data)
@@ -280,11 +295,7 @@ def write_reports(
         raise ValueError("missing Dev failure traces")
     directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=directory) as tmp:
-        for name, records in (
-            ("traces.jsonl", traces),
-            ("evolution.json", [history]),
-            ("summary.json", [summary]),
-        ):
+        for name, records in outputs.items():
             (Path(tmp) / name).write_text("".join(r.model_dump_json() + "\n" for r in records))
-        for name in ("traces.jsonl", "evolution.json", "summary.json"):
+        for name in outputs:
             (Path(tmp) / name).replace(directory / name)

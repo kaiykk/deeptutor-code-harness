@@ -110,7 +110,7 @@ def test_approved_run_starts_empty_and_never_resets_spend(cli, cap):
     with pytest.raises(ValueError, match="ledger exists"):
         cli(*args)
     wiring.runner.run_suite.assert_called_once_with(
-        wiring.Factory(wiring.FULL), "phase1a", directory=wiring.ROOT / "reports"
+        wiring.Factory(wiring.FULL), summary.run_id, directory=wiring.ROOT / "reports"
     )
 
 
@@ -699,3 +699,26 @@ def test_gate_reasons_and_dev_only_private_draft(tmp_path):
     draft.answer = "/" + "home/" + "private"
     record_dev_draft(tmp_path, meter, "B2", req, draft, {})
     assert json.loads(out.read_text())["draft"] is None
+
+
+def test_batch_requires_settlement_and_shared_identity(tmp_path):
+    path = tmp_path / "ledger.sqlite"
+    run_id = billing.start_ledger(path, 4.94)
+    factory = wiring.Factory(tmp_path)
+    with closing(Ledger(path)) as db:
+        for pin in wiring.PINS.values():
+            rid = pin["repo_id"]
+            for stage in ("CLONED", "INDEXED", "TASKS_READY"):
+                db.update(rid, checkpoint=stage)
+            meter = billing.Meter(db, rid, fake_provider([]))
+            meter.arm("test", "answer")
+            meter.create(**Sampling(model=MODEL).options())
+        meter.guard.reserve(rid, "pending", billing.RESERVE)
+        with pytest.raises(RuntimeError, match="unsettled"):
+            factory.finish_batch()
+        assert db.summary().counts.DONE == 0
+        meter.guard.settle(rid, "pending", billing.Receipt(0.1, {"cost_usd": 0.1}))
+    result = factory.finish_batch()
+    assert result.counts.DONE == 2 and result.run_id == run_id
+    assert result.budget_used_usd == pytest.approx(2 * 0.0001632 + 0.1)
+    assert result.budget_cap_usd == 4.94
