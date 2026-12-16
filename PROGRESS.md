@@ -2,6 +2,15 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3B_BLOCKED_BLIND_AGGREGATE · LOCALLY_VERIFIED**。选项 1 的 Dev B2 为 0.608556 ± 0.009576，较 B0 高 0.005500，7 胜 2 平 6 负，C4 9/9。三项通过后自动续接原生入库，首轮 Holdout B2 在 `eval_suite/runner.py:195` 未取得有效聚合，进程退出码 1。错误为 `blind evaluation failed or timed out`。盲锁不回传内部异常，未证实标准差超限。未进入提案、三轮进化、B3、最终全档位对照和 REAL DATA 验收。无正式报表，未回填实验卡，Gate 3 未就绪。
+
+- [报告与三个 Dev 失例](docs/STAGE3B_BENCHMARK_REPORT.md) · [停机核账](artifacts/stage3b/settlement_at_blind_stop.json) · [逐题诊断](artifacts/stage3b/dev_retest_diagnostics.json)。检索修复 `249563f`，恢复入口 `1c07b5f`，Dev 证据 `c4b8dd9`。原 ADR-002、runner、盲锁和晋升公式未改。
+- 保留 `.cache/stage3b/ledger.sqlite`、`dev/retest/cells/`、`dev-retest-gate.json` 及两仓索引和原生缓存。两仓 TASKS_READY，resume_count=3。Dev 649 笔、Holdout 126 笔，775 笔全结，累计 0.389308650 USD，4.94 USD 上限剩余 4.550691350 USD。整组评测进程已退出。禁止用历史关机备份覆盖，禁止重放。
+- 非盲锁测试 222 通过、4 排除，另复跑 API 和契约 29 通过。空态和预览 E2E 3 通过，临时端口关闭。本任务 Ruff、Git 空白与排除盲锁 JSONL 的卫生扫描通过。额外全 scripts 扫描发现原有 `scripts/probe_adr001.py:32` 五项导入告警，未修改该探针。
+- 下一步由协调者复核盲锁故障的可观测性，优先离线验证固定失败类别能否在不泄露题目和异常内容的条件下区分超限与其他错误。本次未授权重复付费运行，未推送。
+
+## Dev 门控记录
+
 **2026-12-16 · codex · STAGE_3B_BLIND_RUN_IN_PROGRESS · LOCALLY_VERIFIED**。Dev B2 45 格已完结，0.608556 ± 0.009576 对 B0 0.603056 ± 0.016777，7 胜 2 平 6 负。C4 9/9，零硬幻觉和误答。三项通过，优势未超过两倍标准差。[诊断与费用](docs/STAGE3B_BENCHMARK_REPORT.md)、[核账汇总](artifacts/stage3b/dev_retest_diagnostics.json)和[45 格审计记录](artifacts/stage3b/dev_retest_b2_audit.jsonl)均已生成。至 Dev 门控累计 649 笔、0.337835388 USD，已消耗一次性重测机会。原 runner 正通过隔离子进程续接盲测入库。空态与预览 Playwright 3/3 通过，临时端口已关闭。等待盲测门控，未生成正式报表，禁止重复派发。
 
 ## 选项 1 过程记录
