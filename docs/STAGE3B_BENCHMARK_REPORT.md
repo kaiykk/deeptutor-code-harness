@@ -1,5 +1,109 @@
 # Stage 3B 基准评测
 
+2026-12-16 · codex · LOCALLY_VERIFIED · `STAGE_3B_READY_FOR_GATE_3_REVIEW`
+
+**B2 在 Holdout 比 B0 高 0.249180 分，10 胜、0 平、5 负。三轮自进化均未晋升。** 最终 B3 沿用 B2 策略独立复测，在 Dev 高 0.006246 分，在 Holdout 低 0.012861 分。两项差值均小于对应 B3 的标准差，不能归因于策略升级。首轮只覆盖两仓 30 题，尚待 Gate 3 独立复核。
+
+本轮 `golden-04de045fee854cc6b89fdffd3331ccfe` 的原始证据为 [全档汇总](../reports/summary.json)、[Dev Trace](../reports/traces.jsonl)、[三轮提案](../reports/evolution.json)、[批次](../reports/batch.json) 和 [逐阶段聚合、账本与四份报表 SHA-256](../artifacts/stage3b/pilot_verification.json)。[面试实验卡](EVAL_AND_BENCHMARK_SPEC.md#experiment-card) 汇总可引用数字。
+
+## 1. 最终对照
+
+每仓 15 题，C1 单跳 4 题、C2 多跳 5 题、C3 冲突审计 3 题、C4 拒答 3 题。每档三次完整运行，以三轮均分计算样本标准差。配对先取每题三遍平均值，绝对差不超过 1e-12 算平局。每组胜平负合计 15 题。B0 无上游对照。
+
+| 档位 | 对照 | Dev 均值 ± 标准差 | Dev 胜 / 平 / 负 | Holdout 均值 ± 标准差 | Holdout 胜 / 平 / 负 |
+|---|---|---:|---:|---:|---:|
+| B0 | 基线 | 0.603056 ± 0.016777 | 基线 | 0.333177 ± 0.045195 † | 基线 |
+| B1 | B0 | 0.440738 ± 0.012464 | 3 / 2 / 10 | 0.460333 ± 0.008002 | 10 / 0 / 5 |
+| B2 | B0 | 0.608556 ± 0.009576 | 7 / 2 / 6 | 0.582357 ± 0.003978 | 10 / 0 / 5 |
+| B3 | B2 | 0.614802 ± 0.026436 | 5 / 7 / 3 | 0.569496 ± 0.037895 † | 5 / 5 / 5 |
+
+**方差披露**　按 [ADR-002 §5](adr/ADR-002-eval-independence-and-small-sample-gating.md) 记录 `pilot_variance_warning=true`。† 表示三遍整轮标准差超过 0.03。最终 Holdout B0 和 B3、第 2 节三轮候选 Holdout 共 5 项告警。Dev 和初始盲测锚点均未触发。只对本次授权入口保留波动并继续，其他入口默认严格中止。不同类别的子集波动随 [汇总](../reports/summary.json) 披露，未用作额外晋升条件。Phase 1B 再独立扩标至 40–60 题并补配对统计检验。
+
+### 收益来源和执行代价
+
+| 分区 | 档位 | C1 | C2 | C3 | C4 | 可答 12 题均分 | 每次执行 USD | P95 秒 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Dev | B0 | 0.5979 | 0.5769 | 0.5898 | 0.6667 | 0.587153 | 0.002347646 | 14.685 |
+| Dev | B1 | 0.3229 | 0.2945 | 0.2822 | 1.0000 | 0.300923 | 0.000184746 | 2.915 |
+| Dev | B2 | 0.5313 | 0.4562 | 0.5741 | 1.0000 | 0.510694 | 0.000416526 | 3.979 |
+| Dev | B3 | 0.5740 | 0.4436 | 0.5694 | 1.0000 | 0.518502 | 0.000279668 | 3.480 |
+| Holdout | B0 | 0.4546 | 0.3050 | 0.3292 | 0.2222 | 0.360916 | 0.002396314 | 17.345 |
+| Holdout | B1 | 0.2042 | 0.2543 | 0.6056 | 1.0000 | 0.325417 | 0.000105039 | 1.966 |
+| Holdout | B2 | 0.2905 | 0.5280 | 0.6444 | 1.0000 | 0.477946 | 0.000226261 | 4.020 |
+| Holdout | B3 | 0.3709 | 0.4240 | 0.6463 | 1.0000 | 0.461870 | 0.000231452 | 4.279 |
+
+可答均分按 4、5、3 题加权。执行成本和 P95 取自各档 ALL 的 `pareto`，含规划与生成，评审费用另计入账本。不同运行的计价和输入缓存命中可影响费用。表中每题每次执行的费用不能直接乘以题数代替全程结算。
+
+- **Dev** 的 B2 对 B0 仅高 0.005500，低于两倍 B2 标准差 0.019153。C4 对总分差贡献 +0.066667，可答题贡献 −0.061167。可答题平均分从 0.587153 降至 0.510694，需关注跨文件证据缺失。
+- **Holdout** 的 B2 对 B0 增量中，C4 贡献 +0.155556，可答题贡献 +0.093624。可答题均分从 0.360916 增至 0.477946，C2、C3 提升，C1 反而降低。单仓小样本不足以推断跨仓稳定收益。
+- **独立复测** 中 Holdout B3 与 B2 同为 C4 满分，C2 从 0.5280 降至 0.4240，C1 部分抵消下降。不得把 B3 当作已晋升方案，也不能从聚合切片反推单道盲题。
+
+## 2. 三轮提案与七项门控
+
+初始盲测 B2 为 **0.577672 ± 0.013845**，只用于晋升判决。最终全档盲测独立测得 B2 为 **0.582357 ± 0.003978**，用于正式配对。二者不可混用。三轮均以同一 Dev B2 和初始盲测 B2 为基准，每轮均为候选策略，曲线上的点不代表已上线策略。
+
+| 提案 | Dev 均值 ± 标准差 | Dev 胜 / 平 / 负 | Holdout 均值 ± 标准差 | 平均执行费比 | P95 比 | 判决 |
+|---|---:|---:|---:|---:|---:|---|
+| `r1-41684e875cf9` | 0.587843 ± 0.027110 | 2 / 10 / 3 | 0.615862 ± 0.033786 † | 1.874× | 0.955× | `REJECTED_GUARDRAIL` |
+| `r2-5ab5fcaccbed` | 0.584889 ± 0.009839 | 3 / 8 / 4 | 0.577028 ± 0.032490 † | 1.858× | 0.981× | `REJECTED_GUARDRAIL` |
+| `r3-26c75e21d1ff` | 0.588815 ± 0.003139 | 4 / 9 / 2 | 0.579251 ± 0.045629 † | 2.049× | 1.065× | `REJECTED_GUARDRAIL` |
+
+[七项条件](../eval_suite/evolution/gate.py) 逐轮复算与判决一致。三轮 Dev 增量依次为 −0.020713、−0.023667、−0.019741，均未达到 +0.04，且 Holdout 平均执行费均超过 1.15 倍。其余五项通过。每轮 Dev 降幅大于 0.15 的题数均为 1，Holdout 分差依次为 +0.038190、−0.000644、+0.001579，均未跌破 −0.005。锚点和三轮候选的硬幻觉、C4 误答均为 0，P95 比均不超过 1.15。**PROMOTED 0，REJECTED_OVERFIT 0，REJECTED_GUARDRAIL 3。** 未观察到 Dev 提升且 Holdout 退化的组合，不能由此断定不存在过拟合风险。
+
+提案只用 Dev 的诊断信号。每轮均从原 B2 的 45 格中识别出 18 次拒答或置信度问题、3 次路由过度和 3 次图证据漏召，轮换尝试尚未用过的干预。三次都未换掉当前策略，因此三轮的归因计数重复，不能加总成 72 个独立错误。盲锁仅允许聚合量，候选轮无法跨子进程逐题配对。最终比较的 Holdout 胜平负在同一个隔离子进程内计算，只返回五个切片。
+
+## 3. 三个 Dev 失例
+
+以下三例与 [evolution.json](../reports/evolution.json) 的 `cases` 一一对应。分数是每题三遍平均值，链接指向第一遍。诊断标记 `passed=false` 覆盖答案质量、路由和证据，不能等同于答错。
+
+<a id="deermem"></a>
+### 3.1 静默等待和防抖时间未召回
+
+[`golden-04de045fee854cc6b89fdffd3331ccfe-final-B2-df-c1-002-1`](../reports/traces.jsonl#L227) · [第 1 轮复测](../reports/traces.jsonl#L2) · `FALSE_ABSTENTION_OR_OVERCONFIDENCE`
+
+问题要求区分 DeerMem 的默认等待、最长防抖及其他会话的影响。首轮命中同名实现，置信度 0.666 低于 0.70，深搜继续按 `DeerMem` 查符号。关键证据在 `docs/guide/memory.md` 第 29–33 行的 `max_wait_seconds`。三遍召回均为零，首遍校验记录 `missing_citations`，最终拒答。第 1 轮仅增加“判断证据是否足够前再查第二个范围”的生成提示，没有改变检索输入。首遍仍查询同一个符号，三遍均分 **0.112500 → 0.112500**。后续可在 Dev 单独验证配置项与指南的检索覆盖，优先看关键行命中，再看拒答率。
+
+<a id="routing"></a>
+### 3.2 摘要模型候选顺序答对，路由仍过度
+
+[`golden-04de045fee854cc6b89fdffd3331ccfe-final-B2-df-c1-004-1`](../reports/traces.jsonl#L229) · [第 2 轮复测](../reports/traces.jsonl#L49) · [引用展开图](../artifacts/stage3_ui/03_trace_expanded.png) · `ROUTER_OVER_TRIGGER`
+
+答案正确解释了独立摘要模型优先、当前运行模型回退及重名去重。证据落在 `summarization_middleware.py` 的 `_generation_candidate_names`。首遍混合检索置信度 0.410，仍执行规划、图扩展与 `compact` 检索。第 2 轮启用唯一精确符号优先，但 [捷径条件](../code_harness/router/retrieval.py#L425) 同时要求达到 0.45 的证据阈值。该例首遍仍进深搜，三遍主分 **1.000000 → 1.000000**。失败来自 C1 的路由诊断。单靠满分无法证明快速路径能给出同样答案，需另做保持引用有效的快路对照。
+
+<a id="snapshot"></a>
+### 3.3 快照解释正确，跨文件证据只覆盖四分之一
+
+[`golden-04de045fee854cc6b89fdffd3331ccfe-final-B2-df-c2-002-1`](../reports/traces.jsonl#L231) · [第 3 轮复测](../reports/traces.jsonl#L96) · `GRAPH_HOP_MISSING`
+
+问题要求证明父对话的工具历史归属及相对任务的注入顺序。B2 首遍引用 `context_snapshot.py` 的 `SNAPSHOT_SYSTEM_NOTE` 和 `ParentContextSnapshot`。精标还要求追踪 `task_tool.py` 的捕获位置、`from_state`、`hide_from_ui` 和 `executor.py` 中实际装配的顺序。第 3 轮把图跳数从 1 提到 2 并加入跨文件提示。两次首遍均返回 12 个节点、7 条边，引用仍集中在同一文件。三遍召回均为 0.25，主分 **0.737500 → 0.737500**。下一次可分别核对起点、候选边和截断后留下的证据，定位丢失环节。现有记录无法证明仅增加跳数就能补齐执行链。
+
+## 4. 费用、计时与恢复
+
+[批次汇总](../reports/batch.json) 对应的原 SQLite 账本保留在工作树私有目录 `.cache/stage3b/ledger.sqlite`。恢复计数从 3 变为 4。首次盲测停止时 [775 笔已结](../artifacts/stage3b/settlement_at_blind_stop.json)，共 0.389308650 USD。本次新增 1,469 笔、0.585510390 USD。最终 **2,244 笔全结，零待结，累计 0.974819040 USD，上限 4.940000000 USD，剩余 3.965180960 USD**。SQLite 完整性正常，外键错误和逐笔费用不符均为 0。余额不授予重跑权限。
+
+| 仓 | 规划 / 生成 / 评审笔数 | 全程 USD | 本次新增 USD | 每道独立题摊销 USD | 累计上下文秒 | 本次上下文秒 |
+|---|---:|---:|---:|---:|---:|---:|
+| Dev | 222 / 532 / 360 | 0.486799359 | 0.148963971 | 0.032453291 | 3573.962 | 753.009 |
+| Holdout | 315 / 491 / 324 | 0.488019681 | 0.436546419 | 0.032534645 | 9972.961 | 2318.456 |
+
+全程按 2 仓摊销为 **0.487409520 USD/仓**，按 30 道独立题摊销为 **0.032493968 USD/题**。包含前期诊断、旧盲测停止、进化、评审、重复测量和最终对照，未并入 Stage 3A 账单。原生 B0 可有多轮生成，因此付费请求数、Trace 数和题数不同。
+
+本次 UTC 2026-12-16 17:21:03 至 18:12:18，墙钟 **3,075 秒（51 分 15 秒）**。两仓新增上下文合计 3,071.465 秒，另有入口核验、进程切换和报表写入等开销。历史上下文含冷入库和等待时间。各仓请求耗时分项见 [核账记录](../artifacts/stage3b/pilot_verification.json)，累计上下文不可解释为纯推理耗时。
+
+## 5. 复核入口与交付边界
+
+- Dev 固定为 `bytedance/deer-flow@ae80d6ad734a62b16a060129d7a9ad635390a698`，Holdout 固定为 `deepseek-ai/deepseek-harness@5cbf6b8d614020bb10f4c1343b0f26c61a40767f`。统一 `deepseek-flash`，关闭 thinking，temperature 0、top_p 1、seed 42。采用 [ADR-003 §7](adr/ADR-003-llm-local-embedding-and-eval-compat.md) 的本地 384 维 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` 量化 ONNX。
+- [一次性入口](../eval_suite/USAGE.md) 为 `python -m eval_suite.wiring --stage3b-approved --max-cost-usd 4.94 --resume-pilot`，已消耗。核对摘要、复用两仓索引和 135 格 Dev，旧 B0、修复 B1、重测 B2 各 45 格。此前盲测缺有效聚合，采用新锚点。未重置账本，未重派 Dev B0–B2。上次异常没有保留分类，无法追溯证明由方差引起。新协议只传已验证聚合或五类固定错误码，评委格式清洗在记账后执行，严格校验分数。
+- [报表](../reports/) 全部通过 [JSON Schema](../contracts/schemas.json) 和 Pydantic，运行标识一致，无 `FIXTURE_`。315 条唯一 Dev Trace 含候选 135 条和最终 180 条。复查原 135 格、重算 Dev 分数及逐题配对、校验三个失例、复算三轮判决，与正式报表一致。Holdout 每档 15 题 × 3 遍，只有 ALL、C1、C2、C3、C4 五个切片。
+- [页面启动与复验](STAGE1_EVAL_LAB.md) 使用变体 A 本地生产构建。默认 `/eval-lab` 无查询参数。[Playwright 记录](../artifacts/stage3_ui/browser_verification.json) 中 6 个报表请求全部为 real、HTTP 200，控制台错误、页面异常、HTTP 错误与请求失败均为 0。1440×900 截图覆盖 [Overview](../artifacts/stage3_ui/01_overview.png)、[Trace Inspector](../artifacts/stage3_ui/02_trace_inspector.png)、[展开引用](../artifacts/stage3_ui/03_trace_expanded.png)、[Evolution](../artifacts/stage3_ui/04_evolution.png)、[Batch](../artifacts/stage3_ui/05_batch.png)。Batch 展示两仓 DONE，未扩跑到 200 仓。
+- [E2E](../tests/e2e/eval_lab.spec.ts) 有报表时 4 项通过，独立空报表目录 3 项通过，临时端口 18701 和 18702 已关闭。API 与契约 29 项通过。按 [离线命令](../eval_suite/USAGE.md) 复跑 239 项通过，排除 4 项会加载真实盲测集的测试。Ruff 覆盖评测、引擎、测试、适配器与 Web 启动和卫生脚本。Git 空白和排除锁定 JSONL 的卫生检查通过。附加扫描整个 scripts 目录时，未改动的 Stage 0 探针 `scripts/probe_adr001.py:32` 仍有 E401 一项和 F401 四项。未执行合并或推送。
+
+---
+
+## 历史记录 · 选项 1 的首轮盲测停止
+
+以下保留原断点证据。旧代码行号对应 `dca3b01`，当前结论以上方正式报告为准。
+
 2026-12-16 · codex · LOCALLY_VERIFIED · `STAGE_3B_BLOCKED_BLIND_AGGREGATE`
 
 **Dev 三项通过，首轮 Holdout B2 没有返回有效聚合，Gate 3 未就绪。** 没有可发布的 Holdout 分数，无法确认其标准差是否超限。保留原账本、图索引、原生知识库和向量缓存。没有重派已结算的请求。

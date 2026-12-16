@@ -2,6 +2,16 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3B_READY_FOR_GATE_3_REVIEW · LOCALLY_VERIFIED**。方案 2 已完成，等待协调者独立复验与 Gate 3 放行。分支 `kaiykk/s3b-full-benchmark-codex`，执行代码 `13fa7ef`，报表和浏览器验收 `68a2d4e`。未合并、未推送。
+
+- [实验卡](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card) · [报告与三个真实 Dev 失例](docs/STAGE3B_BENCHMARK_REPORT.md) · [正式报表](reports/) · [门控与核账](artifacts/stage3b/pilot_verification.json) · [五张 REAL DATA 截图及验证记录](artifacts/stage3_ui/browser_verification.json)。
+- Holdout B2 为 0.582357 ± 0.003978，对 B0 高 0.249180，10 胜 0 平 5 负。Dev B2 对 B0 高 0.005500，7 胜 2 平 6 负。三轮均 REJECTED_GUARDRAIL，过拟合拦截和晋升均为 0。B3 复测保留策略，Holdout 对 B2 低 0.012861，5 胜 5 平 5 负。三轮候选和最终 B0、B3 共五项 Holdout 方差告警。上一次盲测失败的原始原因仍无法追溯。
+- 原账本两仓 DONE，resume_count=4。2,244 笔全部结算，累计 0.974819040 USD，剩余 3.965180960 USD，零待结。保留 `.cache/stage3b/`、原生和图索引及相关缓存链接。一次性续跑已消耗。禁止重放、重置或用旧暂停备份覆盖。
+- 离线 239 通过，4 项真实盲测依赖排除。API 和契约另跑 29 通过，Playwright 真数据 4 通过，独立空态 3 通过。临时端口已关闭。任务范围 Ruff、Prettier、Git 空白和排除盲锁 JSONL 的卫生扫描通过。额外扫描整个 scripts 目录仍有 `scripts/probe_adr001.py:32` 五项既有导入告警。
+- 下一步由协调者按 [离线复核说明](eval_suite/USAGE.md) 对比四份报表摘要、七项判决与原账本，不再付费。Phase 1B 扩标、B4 和扩仓均未启动。
+
+## 方案 2 过程记录
+
 **2026-12-16 · codex · STAGE_3B_PILOT_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3b-full-benchmark-codex` 认领方案 2。已只读核实原账本 775 笔全结、累计 0.389308650 USD、上限 4.94 USD、恢复计数 3 和两仓索引标记。下一步离线验证五项盲锁错误码、ADR-002 §5 和一次性恢复，再续跑盲测与进化。禁止重派 Dev B0–B2，禁止推送。
 
 **2026-12-16 · codex · LOCALLY_VERIFIED**。已实现 `eval_suite/evolution/blind_lock.py` 五码白名单、计费后 JSON 外壳清洗、ADR-002 §5 与 `eval_suite/wiring.py --resume-pilot`。原账本只读备份到临时副本，实测还原 45 + 45 + 45 格，摘要变更和重复恢复均拒绝。非盲锁套件 239 项通过，4 项排除。Ruff 与 Git 空白检查通过。Playwright 空态及预览 3 项通过，端口已关闭。下一步按方案 2 在原账本执行一次性授权续跑。
