@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 from math import isfinite
 import os
+import re
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -28,6 +29,16 @@ class Judgment(BaseModel):
 class KeyPoints(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     covered: list[bool]
+
+
+class JudgeParseError(ValueError):
+    """A metered response failed the judge's output contract."""
+
+
+def _json_body(text):
+    text = text.strip()
+    fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```", text, re.I | re.S)
+    return fence[1].strip() if fence else text
 
 
 class DeepSeekJSON:
@@ -59,17 +70,17 @@ class DeepSeekJSON:
             ):
                 raise ValueError("missing judge usage")
             self.record_usage(usage)
-            choice = result.choices[0]
-            text = choice.message.content
-            if text and choice.finish_reason == "stop":
+            choice = result.choices[0] if result.choices else None
+            text = choice.message.content if choice and choice.message else None
+            if isinstance(text, str) and text.strip() and choice.finish_reason == "stop":
                 if schema is None:
                     return text
                 try:
-                    return schema.model_validate_json(text)
+                    return schema.model_validate_json(_json_body(text))
                 except ValidationError:
                     pass
             prompt += "\nCorrect the format and include every required field."
-        raise ValueError(
+        raise JudgeParseError(
             "incomplete judge output after retry" if self.retry else "incomplete judge output"
         )
 
@@ -141,7 +152,7 @@ def wrap_metrics(call, encode):
             KeyPoints,
         )
         if len(checks.covered) != len(question.required_key_points):
-            raise ValueError("missing key-point judgments")
+            raise JudgeParseError("missing key-point judgments")
         inputs = dict(user_input=question.query, response=answer.text)
         contexts = list(answer.contexts)
         metrics = {"answer_relevancy": float(asyncio.run(relevance.ascore(**inputs)).value)}
@@ -239,7 +250,7 @@ def single_call_judge(call):
         )
         verdict = call(prompt, JointVerdict)
         if len(verdict.covered) != len(question.required_key_points):
-            raise ValueError("missing key-point judgments")
+            raise JudgeParseError("missing key-point judgments")
         values = {
             StatementGeneratorOutput: dict(statements=[s.statement for s in verdict.statements]),
             NLIStatementOutput: dict(statements=[s.model_dump() for s in verdict.statements]),

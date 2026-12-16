@@ -79,3 +79,28 @@ def test_unified_frameworks_with_schema_stub(monkeypatch, tmp_path):
         "tool_correctness",
     }
     assert all(x == pytest.approx(1) for x in result.diagnostics.values())
+
+
+@pytest.mark.parametrize("body,ok", [
+    ('  {"key_point_coverage": 0.5, "ragas_faithfulness": 1}  \n', True),
+    ('```JSON\r\n{"key_point_coverage": 0.5, "ragas_faithfulness": 1}\r\n```  ', True),
+    ('```\n{"key_point_coverage": 0.5, "ragas_faithfulness": 1}\n```', True),
+    ('```json\n{"key_point_coverage": 1.01, "ragas_faithfulness": 1}\n```', False),
+    ('```json\n{"key_point_coverage": 0.5, "ragas_faithfulness": 1}\n``` extra', False),
+    ('{"key_point_coverage": "0.5", "ragas_faithfulness": 1}', False),
+    ('{}', False),
+])
+def test_metered_json_envelope(body, ok):
+    from eval_suite.scoring.judges import JudgeParseError, Judgment
+
+    usage = []
+    result = NS(choices=[NS(message=NS(content=body), finish_reason="stop")],
+                usage=NS(prompt_tokens=10, completion_tokens=8))
+    client = NS(base_url="https://api.deepseek.com", chat=NS(completions=NS(create=lambda **kw: result)))
+    call = DeepSeekJSON(client, Sampling(), usage.append, retry=False)
+    if ok:
+        assert call("question", Judgment).key_point_coverage == 0.5
+    else:
+        with pytest.raises(JudgeParseError):
+            call("question", Judgment)
+    assert usage == [result.usage]

@@ -903,3 +903,30 @@ def test_resume_cloned_runtime_advances_only_after_ingestion(cli, monkeypatch):
     with wiring.runtime(folder, path, "dev"):
         with closing(Ledger(path, readonly=True)) as ledger:
             assert ledger.get(rid)["checkpoint"] == "TASKS_READY"
+
+
+def test_pilot_rejects_other_checkpoints_and_changed_receipts(cli, monkeypatch):
+    args = ("--stage3b-approved", "--max-cost-usd", "4.94", "--resume-pilot")
+    with pytest.raises(SystemExit):
+        cli("--micro", "--resume-pilot")
+    with pytest.raises(SystemExit):
+        cli(*args, "--resume-after-dev")
+    with pytest.raises(ValueError, match="original pilot"):
+        cli(*args)
+    path = wiring.FULL / "ledger.sqlite"
+    billing.start_ledger(path, 4.94)
+    with pytest.raises(ValueError, match="original pilot"):
+        wiring.resume_pilot(5)
+    with pytest.raises(ValueError, match="checkpoint"):
+        cli(*args)
+    with closing(Ledger(path)) as ledger, ledger.transaction() as db:
+        db.execute("UPDATE run SET resume_count=3, used=0.389308650")
+    monkeypatch.setattr(wiring, "_pilot_digest", lambda *_: "changed")
+    with pytest.raises(ValueError, match="digest"):
+        cli(*args)
+    monkeypatch.setattr(wiring, "_pilot_digest", lambda *_: wiring.PILOT_SHA256)
+    with pytest.raises(ValueError, match="repository"):
+        cli(*args)
+    with closing(Ledger(path, readonly=True)) as ledger:
+        assert ledger.summary().resume_count == 3
+    wiring.runner.run_suite.assert_not_called()

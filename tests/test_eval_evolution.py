@@ -90,6 +90,7 @@ def metrics(**delta):
         **(
             dict(
                 holdout_composite_mean=0.6,
+                holdout_composite_std=0.01,
                 holdout_hard_hallucinations=1,
                 holdout_c4_false_answers=1,
                 avg_cost_usd=0.1,
@@ -238,6 +239,7 @@ def test_opaque_boundary(capfd):
     result = evaluate_holdout_blind(offline, "B2", HarnessPolicy())
     assert set(result.model_dump()) == {
         "holdout_composite_mean",
+        "holdout_composite_std",
         "category_means",
         "holdout_hard_hallucinations",
         "holdout_c4_false_answers",
@@ -247,7 +249,7 @@ def test_opaque_boundary(capfd):
     assert result.holdout_hard_hallucinations == result.holdout_c4_false_answers == 9
     assert result.category_means["C4"] == 0
     assert result.holdout_composite_mean == pytest.approx(0.16)
-    with pytest.raises(RuntimeError, match="^blind evaluation failed or timed out$") as err:
+    with pytest.raises(RuntimeError, match="^BLIND_INTERNAL_ERROR$") as err:
         evaluate_holdout_blind(broken, "B2", HarnessPolicy())
     assert err.value.__context__ is None
     assert "private details" not in str(capfd.readouterr())
@@ -379,8 +381,8 @@ def test_accept_only_promoted_policy(monkeypatch):
     import eval_suite.runner as runner
 
     after = iter([metrics(), metrics(holdout_composite_mean=0.58), metrics(avg_cost_usd=0.2)])
-    monkeypatch.setattr(runner, "evaluate_holdout_blind", lambda *a: metrics())
-    monkeypatch.setattr(gate, "evaluate_holdout_blind", lambda *a: next(after))
+    monkeypatch.setattr(runner, "evaluate_holdout_blind", lambda *a, **kw: metrics())
+    monkeypatch.setattr(gate, "evaluate_holdout_blind", lambda *a, **kw: next(after))
 
     def respond(request):
         return Answer(str(request.policy.version), False, "FAST_SINGLE_HOP", [USAGE])
@@ -415,8 +417,8 @@ def test_four_reports_with_offline_dev_and_aggregate_stub(tmp_path, monkeypatch)
     with closing(Ledger(tmp_path / "ledger.sqlite")) as ledger:
         batch = ledger.summary()
     monkeypatch.setattr(offline, "finish_batch", lambda: batch, raising=False)
-    monkeypatch.setattr(runner, "evaluate_holdout_blind", lambda *a: metrics())
-    monkeypatch.setattr(gate, "evaluate_holdout_blind", lambda *a: metrics())
+    monkeypatch.setattr(runner, "evaluate_holdout_blind", lambda *a, **kw: metrics())
+    monkeypatch.setattr(gate, "evaluate_holdout_blind", lambda *a, **kw: metrics())
     monkeypatch.setattr(runner, "_isolated", lambda *a, **kw: [])
     monkeypatch.setattr(offline, "checkpoint_gate", wiring.Factory(tmp_path).checkpoint_gate,
                         raising=False)
@@ -428,3 +430,112 @@ def test_four_reports_with_offline_dev_and_aggregate_stub(tmp_path, monkeypatch)
         "traces.jsonl", "summary.json", "evolution.json", "batch.json"
     }
     assert BatchSummary.model_validate_json((out / "batch.json").read_bytes()) == batch
+
+
+def _synthetic_failure(pipe, operation, args):
+    # Executed in a fresh spawn. Replace the reader before invoking the real child.
+    import eval_suite.evolution.blind_lock as lock
+    import eval_suite.evolution.gate as gate
+    from code_harness.batch.budget import GlobalBudgetExceeded, RepoBudgetExceeded
+    from eval_suite.scoring.judges import JudgeParseError
+
+    def fail(operation, kind):
+        sentinel = "PRIVATE_SENTINEL: sensitive/sample.py"
+        print(sentinel)
+        if kind == "validation":
+            return metrics(holdout_composite_std=sentinel)
+        error = {
+            "std": lock.StdExceeded, "global": GlobalBudgetExceeded,
+            "repo": RepoBudgetExceeded, "judge": JudgeParseError, "other": RuntimeError,
+        }[kind]
+        raise error(sentinel)
+
+    gate._blind_run = fail
+    lock._child(pipe, operation, args)
+
+
+@pytest.mark.parametrize("kind,code", [
+    ("std", "BLIND_STD_EXCEEDED"),
+    ("global", "BLIND_BUDGET_EXCEEDED"),
+    ("repo", "BLIND_BUDGET_EXCEEDED"),
+    ("judge", "BLIND_JUDGE_PARSE_ERROR"),
+    ("validation", "BLIND_VALIDATION_ERROR"),
+    ("other", "BLIND_INTERNAL_ERROR"),
+])
+def test_synthetic_blind_errors(monkeypatch, capfd, kind, code):
+    import eval_suite.evolution.blind_lock as lock
+
+    assert len(lock.BlindError) == 5
+    assert json.loads(lock._ERROR_FRAMES[lock.BlindError(code)]) == {"error_code": code}
+    monkeypatch.setattr(lock, "_child", _synthetic_failure)
+    with pytest.raises(RuntimeError) as caught:
+        lock._isolated("metrics", kind, timeout=30)
+    assert caught.value.args == (code,)
+    assert caught.value.__context__ is caught.value.__cause__ is None
+    assert "PRIVATE_SENTINEL" not in str(capfd.readouterr())
+
+
+def _untrusted_frame(pipe, op, args):
+    pipe.send_bytes(b'{"error_code":"BLIND_STD_EXCEEDED","text":"PRIVATE_SENTINEL"}')
+    pipe.close()
+
+
+def test_unknown_frame_is_opaque(monkeypatch):
+    import eval_suite.evolution.blind_lock as lock
+
+    monkeypatch.setattr(lock, "_child", _untrusted_frame)
+    with pytest.raises(RuntimeError, match="^BLIND_INTERNAL_ERROR$") as caught:
+        lock._isolated("metrics", timeout=30)
+    assert caught.value.__context__ is None
+
+
+def test_variance_exception_is_explicit_and_does_not_change_gate():
+    from eval_suite.evolution.blind_lock import StdExceeded
+    from eval_suite.evolution.gate import check_std
+
+    assert not check_std(0.03)
+    with pytest.raises(StdExceeded):
+        check_std(0.030001)
+    with pytest.raises(ValueError):
+        check_std(0.031, enforce_std_cap=None)
+    assert check_std(0.030001, enforce_std_cap=False)
+    noisy = metrics(holdout_composite_std=0.04, holdout_composite_mean=0.59)
+    assert decide(CURRENT, CANDIDATE, metrics(), noisy) == "REJECTED_OVERFIT"
+    with pytest.raises(ValueError):
+        metrics(holdout_composite_std=float("nan"))
+    with pytest.raises(ValueError):
+        metrics(category_means={"C1": 0.3})
+
+
+def test_pilot_reuses_dev_and_records_each_aggregate(tmp_path, monkeypatch):
+    import eval_suite.evolution.gate as gate
+    import eval_suite.runner as runner
+    from eval_suite.wiring import Factory
+
+    with offline("dev") as rt:
+        saved = {b: evaluate(rt, load_dev(), b, HarnessPolicy(), "pilot") for b in ("B0", "B1", "B2")}
+    calls = []
+
+    def blind(factory, name, policy, *, enforce_std_cap):
+        assert enforce_std_cap is False
+        calls.append(name)
+        return metrics(holdout_composite_std=0.04)
+
+    original = runner.evaluate
+
+    def only_b3(rt, items, baseline, *args):
+        assert baseline == "B3"
+        return original(rt, items, baseline, *args)
+
+    monkeypatch.setattr(runner, "evaluate", only_b3)
+    monkeypatch.setattr(runner, "evaluate_holdout_blind", blind)
+    monkeypatch.setattr(gate, "evaluate_holdout_blind", blind)
+    monkeypatch.setattr(runner, "_isolated", lambda *a, **kw: [])
+    monkeypatch.setattr(offline, "checkpoint_metric", Factory(tmp_path).checkpoint_metric, raising=False)
+    run_suite(offline, "pilot", tmp_path / "out", completed_dev=saved, enforce_std_cap=False)
+    assert calls == ["B2", "B3", "B3", "B3"]
+    files = list(tmp_path.glob("metric-*.json"))
+    assert len(files) == 11
+    for path in files:
+        metric = json.loads(path.read_text())
+        assert metric["pilot_variance_warning"] == (metric["split"] == "holdout")

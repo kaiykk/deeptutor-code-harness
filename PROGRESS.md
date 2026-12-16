@@ -2,6 +2,12 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3B_PILOT_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3b-full-benchmark-codex` 认领方案 2。已只读核实原账本 775 笔全结、累计 0.389308650 USD、上限 4.94 USD、恢复计数 3 和两仓索引标记。下一步离线验证五项盲锁错误码、ADR-002 §5 和一次性恢复，再续跑盲测与进化。禁止重派 Dev B0–B2，禁止推送。
+
+**2026-12-16 · codex · LOCALLY_VERIFIED**。已实现 `eval_suite/evolution/blind_lock.py` 五码白名单、计费后 JSON 外壳清洗、ADR-002 §5 与 `eval_suite/wiring.py --resume-pilot`。原账本只读备份到临时副本，实测还原 45 + 45 + 45 格，摘要变更和重复恢复均拒绝。非盲锁套件 239 项通过，4 项排除。Ruff 与 Git 空白检查通过。Playwright 空态及预览 3 项通过，端口已关闭。下一步按方案 2 在原账本执行一次性授权续跑。
+
+## 上次盲测停止记录
+
 **2026-12-16 · codex · STAGE_3B_BLOCKED_BLIND_AGGREGATE · LOCALLY_VERIFIED**。选项 1 的 Dev B2 为 0.608556 ± 0.009576，较 B0 高 0.005500，7 胜 2 平 6 负，C4 9/9。三项通过后自动续接原生入库，首轮 Holdout B2 在 `eval_suite/runner.py:195` 未取得有效聚合，进程退出码 1。错误为 `blind evaluation failed or timed out`。盲锁不回传内部异常，未证实标准差超限。未进入提案、三轮进化、B3、最终全档位对照和 REAL DATA 验收。无正式报表，未回填实验卡，Gate 3 未就绪。
 
 - [报告与三个 Dev 失例](docs/STAGE3B_BENCHMARK_REPORT.md) · [停机核账](artifacts/stage3b/settlement_at_blind_stop.json) · [逐题诊断](artifacts/stage3b/dev_retest_diagnostics.json)。检索修复 `249563f`，恢复入口 `1c07b5f`，Dev 证据 `c4b8dd9`。原 ADR-002、runner、盲锁和晋升公式未改。

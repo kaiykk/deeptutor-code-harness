@@ -54,6 +54,12 @@ python -m eval_suite.wiring --stage3b-approved --max-cost-usd "${APPROVED_CAP_US
 
 `dev-retest-gate.json` 中的 `passed` 要求 B2 均分严格高于 B0 和 0.6031、三遍均分样本标准差不超过 0.03、C4 全对且零硬幻觉和误答。失败即停。通过则自动进入原 runner，盲测在隔离子进程从 CLONED 补齐入库。账本保留历史诊断开销，正式比较只用选定的格。禁止重放、重置账本或提高上限。
 
+### 方案 2 · Phase 1A 首轮一次性盲测续跑
+
+仅限 2026-12-16 用户授权、已安全注入凭据的原工作树。入口为 `python -m eval_suite.wiring --stage3b-approved --max-cost-usd 4.94 --resume-pilot`，与旧恢复选项互斥。事务内核对原 775 笔结算、两仓 TASKS_READY、原生入库标记、端口、图索引、历史 Dev 格及重测门控的组合 SHA-256。只装载原 B0、修复 B1、重测 B2 各 45 格。启动前将原账本恢复计数从 3 改为 4，禁止重复执行。上次盲测没有有效聚合，重新测量 B2 锚点，保留原费用。
+
+本入口按 [ADR-002 §5](../docs/adr/ADR-002-eval-independence-and-small-sample-gating.md) 披露波动。`.cache/stage3b/metric-*.json` 保存各阶段均值、标准差和 `pilot_variance_warning`。最终五个盲测切片的告警由 ALL 计算，冻结的四份报表契约不变。失败只回传 `BLIND_STD_EXCEEDED`、`BLIND_BUDGET_EXCEEDED`、`BLIND_JUDGE_PARSE_ERROR`、`BLIND_VALIDATION_ERROR` 或 `BLIND_INTERNAL_ERROR`。计费后格式校验仍失败即停，不自动重试。
+
 ## 结果与门控
 
 每档重复三次，标准差取三次整轮均分的样本标准差。先将每题的三次得分取均值，再逐题与基线配对，绝对差不超过 1e-12 计平。单题费用和耗时汇总执行器各步，P95 使用最近秩。C4 违规按每次执行计。Dev 的 `passed` 仅供展示，要求主分至少 0.7、拒答符合预期、无无效引用和确定性失败标签。

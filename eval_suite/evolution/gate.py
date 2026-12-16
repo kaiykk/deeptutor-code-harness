@@ -6,10 +6,18 @@ from statistics import mean
 from code_harness.contracts import Proposal
 from eval_suite.datasets.validate_dataset import _load
 from eval_suite.scoring import aggregate
-from .blind_lock import HoldoutMetrics, evaluate_holdout_blind, require_blind
+from .blind_lock import HoldoutMetrics, StdExceeded, evaluate_holdout_blind, require_blind
 
 
-def _blind_run(operation, factory, baseline, policy):
+def check_std(std, *, enforce_std_cap: bool = True):
+    if type(enforce_std_cap) is not bool:
+        raise ValueError("expected an explicit variance policy")
+    if std > 0.03 and enforce_std_cap:
+        raise StdExceeded("ADR-002 requires a larger pilot before evolution")
+    return std > 0.03
+
+
+def _blind_run(operation, factory, baseline, policy, enforce_std_cap: bool = True):
     from eval_suite.runner import evaluate, slices
 
     require_blind()
@@ -18,10 +26,10 @@ def _blind_run(operation, factory, baseline, policy):
         if operation == "metrics":
             rows = evaluate(runtime, items, baseline, policy).rows
             overall = aggregate(rows)
-            if overall.std > 0.03:
-                raise RuntimeError("ADR-002 pilot too noisy")
+            check_std(overall.std, enforce_std_cap=enforce_std_cap)
             return HoldoutMetrics(
                 holdout_composite_mean=overall.mean,
+                holdout_composite_std=overall.std,
                 category_means={
                     c: mean(r.sample_score for r in rows if r.category == c)
                     for c in ("C1", "C2", "C3", "C4")
@@ -69,8 +77,8 @@ def decide(
     return "PROMOTED"
 
 
-def gate_candidate(factory, proposal, current, candidate, before):
-    after = evaluate_holdout_blind(factory, "B3", proposal.policy)
+def gate_candidate(factory, proposal, current, candidate, before, *, enforce_std_cap: bool = True):
+    after = evaluate_holdout_blind(factory, "B3", proposal.policy, enforce_std_cap=enforce_std_cap)
     record = Proposal(
         proposal_id=proposal.id,
         round=proposal.round,

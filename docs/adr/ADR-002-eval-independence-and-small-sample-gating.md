@@ -67,3 +67,9 @@ ELSE:
 ## 4. Verification & Reversal Trigger
 - **验证**：Stage 2C 单测必须覆盖上述门控公式全部边界（包括 `REJECTED_OVERFIT` 与 `HARD_HALLUCINATION` 拦截），且检查黄金集元数据不含 `source: ast_synth`。
 - **推翻触发条件**：若 3 次重复实测显示 `DeepSeek API` 在 `temperature=0` 下单轮方差 `std > 0.03`，须立即先将 Pilot 精标题数扩至 40–60 题后再进行自进化对比。
+
+## 5. Phase 1A 30 题 Pilot 方差披露附注
+
+2026-12-16 用户正式授权方案 2。仅对 Stage 3B 首轮 Pilot（Dev 15 题、Holdout 15 题）的指定续跑入口，若唯一触发项是三次整轮均分的样本标准差 `std > 0.03`，将第 4 节的中止改为记录 `pilot_variance_warning` 并继续。锚点、候选和最终对照分别保留聚合诊断。报告与《面试实验卡》须列明告警、各档 `mean ± std` 和按题配对的 Win / Tie / Loss。B1、B2 对 B0，B3 对 B2。小样本结果只作方向性观察，独立扩标至 40–60 题及统计检验留至 Phase 1B。
+
+其余入口默认严格执行第 4 节。`decide()` 七项晋升条件、三次重复、物理盲锁和原账本 4.94 USD 硬上限保持不变。盲测失败只可返回五种固定错误码之一。任何其他错误仍须中止并保留现场。

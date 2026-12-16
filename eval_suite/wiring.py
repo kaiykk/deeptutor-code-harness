@@ -241,6 +241,13 @@ class Factory:
     def __call__(self, split):
         return runtime(self.folder / split, self.folder / "ledger.sqlite", split)
 
+    def checkpoint_metric(self, phase, split, baseline, mean, std, warning):
+        save(
+            self.folder / f"metric-{phase}-{split}-{baseline}.json",
+            dict(phase=phase, split=split, baseline=baseline, mean=mean, std=std,
+                 pilot_variance_warning=warning),
+        )
+
     def checkpoint_gate(self, record, before, after):
         save(
             self.folder / f"gate-{record.round}.json",
@@ -417,6 +424,40 @@ def repair_dev(factory, items, run_id, original, previous, *, retest_b2=False):
     return runner.run_suite(factory, run_id, directory=ROOT / "reports", completed_dev=runs)
 
 
+def _load_cells(run_id, items, sources):
+    runs, history = {}, []
+    for directory, b in sources:
+        result = runner.Evaluation()
+        history.append(result)
+        runs[b] = result
+        for repeat in range(1, runner.REPEATS + 1):
+            for q in items:
+                tid = f"{run_id}-final-{b}-{q.id}-{repeat}"
+                filename = sha256(tid.encode()).hexdigest() + ".json"
+                cell = json.loads((directory / filename).read_text())
+                trace = runner.TraceRecord.model_validate(cell["trace"])
+                obs = runner.Observation.model_validate(cell["observation"])
+                require_dev(trace)
+                if (
+                    (trace.run_id, trace.trace_id, trace.baseline, trace.sample_id)
+                    != (run_id, tid, b, q.id)
+                    or (obs.sample_id, obs.repeat, obs.category, obs.sample_score)
+                    != (q.id, repeat, q.kind, trace.sample_score)
+                    or obs.cost_usd != sum(u.cost_usd for u in trace.usage)
+                ):
+                    raise ValueError("Dev checkpoint mismatch")
+                result.rows.append(obs)
+                result.dev.append(
+                    runner.DevEvidence(
+                        trace,
+                        cell["recall"],
+                        trace.answer.strip().startswith("ABSTAIN"),
+                        invalid_citations=cell["invalid_citations"],
+                    )
+                )
+    return runs, history
+
+
 def resume_after_dev(cap, *, repair=False, retest_b2=False):
     """Only resume before the first blind request, never replay a paid cell."""
     from math import fsum, isclose
@@ -467,41 +508,11 @@ def resume_after_dev(cap, *, repair=False, retest_b2=False):
             ):
                 raise ValueError("unexpected repository checkpoint")
         run_id = run["run_id"]
-        runs = {}
         items = load_dev()
-        history = []
         sources = [(FULL / "dev/cells", b) for b in ("B0", "B1", "B2")]
         if retest_b2:
             sources.extend((FULL / "dev/repair/cells", b) for b in ("B1", "B2"))
-        for directory, b in sources:
-            result = runner.Evaluation()
-            history.append(result)
-            runs[b] = result
-            for repeat in range(1, runner.REPEATS + 1):
-                for q in items:
-                    tid = f"{run_id}-final-{b}-{q.id}-{repeat}"
-                    filename = sha256(tid.encode()).hexdigest() + ".json"
-                    cell = json.loads((directory / filename).read_text())
-                    trace = runner.TraceRecord.model_validate(cell["trace"])
-                    obs = runner.Observation.model_validate(cell["observation"])
-                    require_dev(trace)
-                    if (
-                        (trace.run_id, trace.trace_id, trace.baseline, trace.sample_id)
-                        != (run_id, tid, b, q.id)
-                        or (obs.sample_id, obs.repeat, obs.category, obs.sample_score)
-                        != (q.id, repeat, q.kind, trace.sample_score)
-                        or obs.cost_usd != sum(u.cost_usd for u in trace.usage)
-                    ):
-                        raise ValueError("Dev checkpoint mismatch")
-                    result.rows.append(obs)
-                    result.dev.append(
-                        runner.DevEvidence(
-                            trace,
-                            cell["recall"],
-                            trace.answer.strip().startswith("ABSTAIN"),
-                            invalid_citations=cell["invalid_citations"],
-                        )
-                    )
+        runs, history = _load_cells(run_id, items, sources)
         if retest_b2 and dev_gate(runs)["metrics"] != pause["metrics"]:
             raise ValueError("previous Dev comparison changed")
         paid = []
@@ -529,6 +540,96 @@ def resume_after_dev(cap, *, repair=False, retest_b2=False):
     return runner.run_suite(Factory(FULL), run_id, directory=ROOT / "reports", completed_dev=runs)
 
 
+PILOT_SHA256 = "f79e7045a27ac3fcd0034b799f1893d7cf67fbd40ead1733fe16a2754700821d"
+
+
+def _pilot_digest(folder, db):
+    """Bind logical SQLite rows (independent of WAL layout), caches and Dev generations."""
+    digest = sha256()
+    for table in ("run", "repos", "charges"):
+        for row in db.execute(f"SELECT * FROM {table} ORDER BY rowid"):
+            digest.update(json.dumps(tuple(row), allow_nan=False).encode() + b"\n")
+    files = [folder / "dev-retest-gate.json"]
+    for subdir, count in (("cells", 135), ("repair/cells", 90), ("retest/cells", 45)):
+        cells = sorted((folder / "dev" / subdir).glob("*.json"))
+        if len(cells) != count:
+            raise ValueError("unexpected number of saved Dev cells")
+        files.extend(cells)
+    for split in ("dev", "holdout"):
+        base = folder / split
+        files.extend([base / "native/ingested.json", base / "native/embedding-port"])
+        indexes = list((base / "index").glob("*/meta.json"))
+        if len(indexes) != 1:
+            raise ValueError("expected one pinned graph index")
+        for name in ("meta.json", "bm25.json", "dense_ids.npy", "graph.json", "vectors.npy"):
+            files.append(indexes[0].parent / name)
+    for path in files:
+        if path.resolve() != path.absolute() or not path.is_file():
+            raise ValueError("missing or unsafe pilot asset")
+        digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
+        with path.open("rb") as stream:
+            digest.update(file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
+def resume_pilot(cap):
+    """Consume the one approved post-anchor checkpoint, with no Dev dispatch."""
+    from decimal import Decimal
+    from .datasets.validate_dataset import load_dev
+
+    path = FULL / "ledger.sqlite"
+    if stage_cap(cap) != 4.94 or not path.is_file() or path.resolve() != path.absolute():
+        raise ValueError("expected original pilot ledger and cap")
+    if any(FULL.glob("gate-*.json")) or any(FULL.glob("metric-*.json")):
+        raise ValueError("pilot already attempted")
+    with closing(Ledger(path)) as ledger, ledger.transaction() as db:
+        run = db.execute("SELECT * FROM run").fetchone()
+        if (
+            not run or run["resume_count"] != 3 or run["stop_reason"]
+            or run["used"] != 0.389308650 or run["cap"] != 4.94
+            or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+            or db.execute("PRAGMA foreign_key_check").fetchone()
+            or _pilot_digest(FULL, db) != PILOT_SHA256
+        ):
+            raise ValueError("unexpected pilot checkpoint or digest")
+        run_id = run["run_id"]
+        total = Decimal(0)
+        for split, count in (("dev", 649), ("holdout", 126)):
+            pin = PINS[split]
+            row = ledger.get(pin["repo_id"])
+            bills = db.execute(
+                "SELECT actual, result FROM charges WHERE repo_id=?", (pin["repo_id"],)
+            ).fetchall()
+            if (
+                row["split"] != split or row["commit_sha"] != pin["commit_sha"]
+                or row["checkpoint"] != "TASKS_READY" or row["status"] != "TASKS_READY"
+                or row["max_cost_usd"] != run["cap"] or len(bills) != count
+                or any(a is None or not r or json.loads(r)["cost_usd"] != a for a, r in bills)
+            ):
+                raise ValueError("unexpected pilot repository or unsettled receipts")
+            cost = sum(Decimal(str(a)) for a, _ in bills)
+            if cost != Decimal(str(row["cost_usd"])):
+                raise ValueError("pilot repository charge mismatch")
+            total += cost
+        gate = json.loads((FULL / "dev-retest-gate.json").read_text())
+        sources = [
+            (FULL / "dev/cells", "B0"),
+            (FULL / "dev/repair/cells", "B1"),
+            (FULL / "dev/retest/cells", "B2"),
+        ]
+        runs, _ = _load_cells(run_id, load_dev(), sources)
+        comparison = dev_gate(runs)
+        if (
+            total != Decimal(str(run["used"])) or gate["run_id"] != run_id
+            or not comparison["passed"] or any(gate[k] != v for k, v in comparison.items())
+        ):
+            raise ValueError("pilot settlement or Dev gate mismatch")
+        db.execute("UPDATE run SET resume_count=resume_count+1")
+    return runner.run_suite(
+        Factory(FULL), run_id, directory=ROOT / "reports", completed_dev=runs, enforce_std_cap=False
+    )
+
+
 def run_full(cap):
     """Use the caller-approved Stage 3B budget across both isolated splits."""
     run_id = start_ledger(FULL / "ledger.sqlite", cap)
@@ -547,9 +648,12 @@ def main():
     checkpoint = parser.add_mutually_exclusive_group()
     checkpoint.add_argument("--repair-dev", action="store_true")
     checkpoint.add_argument("--retest-b2", action="store_true")
+    checkpoint.add_argument("--resume-pilot", action="store_true")
     args = parser.parse_args()
     if (args.repair_dev or args.retest_b2) and not args.resume_after_dev:
         parser.error("repair requires the approved checkpoint")
+    if args.resume_pilot and (not args.stage3b_approved or args.resume_after_dev):
+        parser.error("the approved pilot uses a distinct checkpoint")
     if args.resume_after_dev and not args.stage3b_approved:
         parser.error("resume requires approved Stage 3B")
     if args.stage3b_approved != (args.max_cost_usd is not None):
@@ -558,6 +662,8 @@ def main():
     if args.micro:
         # No credentials or transport required to prove a pre-dispatch denial.
         print(micro_breaker(FULL, None))
+    elif args.resume_pilot:
+        resume_pilot(args.max_cost_usd)
     elif args.resume_after_dev:
         resume_after_dev(args.max_cost_usd, repair=args.repair_dev, retest_b2=args.retest_b2)
     else:
