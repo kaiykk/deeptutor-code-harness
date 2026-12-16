@@ -1,0 +1,69 @@
+{
+  "run_id": "golden-04de045fee854cc6b89fdffd3331ccfe",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "url": "http://127.0.0.1:18702/eval-lab",
+  "console_errors": 0,
+  "page_errors": 0,
+  "http_errors": 0,
+  "failed_requests": 0,
+  "requests": [
+    {
+      "name": "summary",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "name": "batch",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "name": "summary",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "name": "summary",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "name": "traces",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    },
+    {
+      "name": "evolution",
+      "status": 200,
+      "mode": "real",
+      "preview": false
+    }
+  ],
+  "screenshots": [
+    "artifacts/stage3_ui/01_overview.png",
+    "artifacts/stage3_ui/02_trace_inspector.png",
+    "artifacts/stage3_ui/03_trace_expanded.png",
+    "artifacts/stage3_ui/04_evolution.png",
+    "artifacts/stage3_ui/05_batch.png"
+  ],
+  "browser": "159.0.8154.59",
+  "expanded_trace_id": "golden-04de045fee854cc6b89fdffd3331ccfe-final-B2-df-c1-004-1",
+  "dev_traces": 315,
+  "checked_proposals": [
+    "r1-41684e875cf9",
+    "r2-5ab5fcaccbed",
+    "r3-26c75e21d1ff"
+  ],
+  "splits": [
+    "dev",
+    "holdout"
+  ]
+}

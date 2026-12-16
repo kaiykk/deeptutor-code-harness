@@ -6,6 +6,8 @@
 
 **2026-12-16 · codex · LOCALLY_VERIFIED**。已实现 `eval_suite/evolution/blind_lock.py` 五码白名单、计费后 JSON 外壳清洗、ADR-002 §5 与 `eval_suite/wiring.py --resume-pilot`。原账本只读备份到临时副本，实测还原 45 + 45 + 45 格，摘要变更和重复恢复均拒绝。非盲锁套件 239 项通过，4 项排除。Ruff 与 Git 空白检查通过。Playwright 空态及预览 3 项通过，端口已关闭。下一步按方案 2 在原账本执行一次性授权续跑。
 
+**2026-12-16 · codex · LOCALLY_VERIFIED**。按 `13fa7ef` 在原账本完成全量续跑。两仓 DONE，2,244 笔全结，共 0.974819040 USD。三轮均为 REJECTED_GUARDRAIL，5 项方差告警。四份真实 [reports](reports/) 已通过契约和 [核账复算](artifacts/stage3b/pilot_verification.json)。[REAL DATA 四视图和展开图](artifacts/stage3_ui/browser_verification.json) 已验收，Playwright 有报表 4 项及独立空态 3 项通过，API 与契约 29 项通过，临时端口关闭。下一步回填实验卡并整理 Gate 3 复核材料。
+
 ## 上次盲测停止记录
 
 **2026-12-16 · codex · STAGE_3B_BLOCKED_BLIND_AGGREGATE · LOCALLY_VERIFIED**。选项 1 的 Dev B2 为 0.608556 ± 0.009576，较 B0 高 0.005500，7 胜 2 平 6 负，C4 9/9。三项通过后自动续接原生入库，首轮 Holdout B2 在 `eval_suite/runner.py:195` 未取得有效聚合，进程退出码 1。错误为 `blind evaluation failed or timed out`。盲锁不回传内部异常，未证实标准差超限。未进入提案、三轮进化、B3、最终全档位对照和 REAL DATA 验收。无正式报表，未回填实验卡，Gate 3 未就绪。
