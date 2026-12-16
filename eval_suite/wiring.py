@@ -286,6 +286,7 @@ class Factory:
 
 
 PAUSE_SHA256 = "33fc27d3dd1e580d8e8c74b9f813db97c06b64572fbfdb60bfb8c320d2cae477"
+REPAIR_SHA256 = "2d67e8a5805fc97b3168e2f45c124ac3514b5eb7dfcec6003ddc2d9058c6c79e"
 
 
 def verify_pause(folder):
@@ -306,6 +307,25 @@ def verify_pause(folder):
     return manifest
 
 
+def verify_repair(folder):
+    """Pin the previous Dev gate and both generations of settled cells."""
+    if (folder / "dev/retest").exists() or (folder / "dev-retest-gate.json").exists():
+        raise ValueError("B2 retest already attempted")
+    gate = folder / "dev-gate.json"
+    digest = sha256()
+    for path in [
+        gate,
+        *sorted((folder / "dev/cells").glob("*.json")),
+        *sorted((folder / "dev/repair/cells").glob("*.json")),
+    ]:
+        if path.resolve() != path.absolute() or not path.is_file():
+            raise ValueError("missing or unsafe Dev checkpoint")
+        digest.update(sha256(path.read_bytes()).digest())
+    if digest.hexdigest() != REPAIR_SHA256:
+        raise ValueError("changed Dev checkpoint")
+    return json.loads(gate.read_text()) | {"settled": 532}
+
+
 def dev_gate(runs):
     metrics = {name: runner.aggregate(run.rows) for name, run in runs.items()}
     rows = runs["B2"].rows
@@ -317,6 +337,7 @@ def dev_gate(runs):
     false_answers = sum(r.c4_false_answers for r in rows)
     passed = (
         metrics["B2"].mean > max(metrics["B0"].mean, 0.6031)
+        and metrics["B2"].std <= 0.03
         and c4_mean == 1
         and not hard
         and not false_answers
@@ -330,17 +351,18 @@ def dev_gate(runs):
     )
 
 
-def repair_dev(factory, items, run_id, original, previous):
-    """Leave the original 135 cells immutable. Publish only the selected 45 + 90."""
+def repair_dev(factory, items, run_id, original, previous, *, retest_b2=False):
+    """Keep paid generations separate, selecting only one cell per trace ID."""
     from math import fsum, isclose
 
     folder = factory.folder
-    audit = folder / "dev/repair"
+    audit = folder / ("dev/retest" if retest_b2 else "dev/repair")
     audit.mkdir(mode=0o700)
-    runs = {"B0": original["B0"]}
+    baselines = ("B2",) if retest_b2 else ("B1", "B2")
+    runs = {k: v for k, v in original.items() if k not in baselines}
     with factory("dev") as runtime:
         runtime.checkpoint = partial(checkpoint_dev, audit)
-        for baseline in ("B1", "B2"):
+        for baseline in baselines:
             runs[baseline] = runner.evaluate(
                 runtime, items, baseline, runner.HarnessPolicy(), run_id
             )
@@ -349,6 +371,7 @@ def repair_dev(factory, items, run_id, original, previous):
         db = ledger.db
         run = db.execute("SELECT * FROM run").fetchone()
         bills = []
+        settled = []
         for op, rid, actual, result in db.execute(
             "SELECT operation,repo_id,actual,result FROM charges"
         ):
@@ -357,17 +380,21 @@ def repair_dev(factory, items, run_id, original, previous):
             bill = json.loads(result)
             if bill["cost_usd"] != actual:
                 raise ValueError("Dev receipt mismatch")
+            settled.append(actual)
             if op not in previous:
                 bills.append(bill)
-        usage = [u for b in ("B1", "B2") for e in runs[b].dev for u in e.trace.usage]
+        usage = [u for b in baselines for e in runs[b].dev for u in e.trace.usage]
         plans = sum(u.step.startswith("expand_query") for u in usage)
         if (
             run["run_id"] != run_id
             or run["stop_reason"]
             or run["cap"] != 4.94
             or run["used"] > run["cap"]
-            or len(bills) != 90 + 72 + plans
-            or sum(b["role"] == "judge" for b in bills) != 72
+            or not isclose(fsum(settled), run["used"], rel_tol=0, abs_tol=1e-12)
+            or len(settled) != len(previous) + len(bills)
+            or len(bills) != 81 * len(baselines) + plans
+            or sum(b["role"] == "answer" for b in bills) != 45 * len(baselines)
+            or sum(b["role"] == "judge" for b in bills) != 36 * len(baselines)
             or sum(b["role"] == "plan" for b in bills) != plans
             or not isclose(
                 fsum(b["cost_usd"] for b in bills if b["role"] != "judge"),
@@ -383,14 +410,14 @@ def repair_dev(factory, items, run_id, original, previous):
             used=run["used"],
             repair_cost=fsum(b["cost_usd"] for b in bills),
         )
-    save(folder / "dev-gate.json", gate)
+    save(folder / ("dev-retest-gate.json" if retest_b2 else "dev-gate.json"), gate)
     print(json.dumps(gate), flush=True)
     if not gate["passed"]:
         return None
     return runner.run_suite(factory, run_id, directory=ROOT / "reports", completed_dev=runs)
 
 
-def resume_after_dev(cap, *, repair=False):
+def resume_after_dev(cap, *, repair=False, retest_b2=False):
     """Only resume before the first blind request, never replay a paid cell."""
     from math import fsum, isclose
     from .datasets.validate_dataset import load_dev
@@ -398,14 +425,16 @@ def resume_after_dev(cap, *, repair=False):
     path = FULL / "ledger.sqlite"
     if not path.is_file():
         raise ValueError("no prior ledger")
-    pause = verify_pause(FULL) if repair else None
+    if repair and retest_b2:
+        raise ValueError("choose one checkpoint")
+    pause = verify_repair(FULL) if retest_b2 else verify_pause(FULL) if repair else None
     with closing(Ledger(path)) as ledger, ledger.transaction() as db:
         run = db.execute("SELECT * FROM run").fetchone()
         if (
             not run
-            or run["resume_count"] != int(repair)
+            or run["resume_count"] != (2 if retest_b2 else int(repair))
             or (
-                repair
+                pause is not None
                 and (
                     run["cap"] != 4.94
                     or run["run_id"] != pause["run_id"]
@@ -427,7 +456,7 @@ def resume_after_dev(cap, *, repair=False):
             raise ValueError("not a settled pre-blind ledger")
         for split, pin in PINS.items():
             row = ledger.get(pin["repo_id"])
-            expected = "TASKS_READY" if split == "dev" else ("CLONED" if repair else "PENDING")
+            expected = "TASKS_READY" if split == "dev" else ("CLONED" if pause else "PENDING")
             if (
                 row["commit_sha"] != pin["commit_sha"]
                 or row["checkpoint"] != expected
@@ -438,17 +467,21 @@ def resume_after_dev(cap, *, repair=False):
             ):
                 raise ValueError("unexpected repository checkpoint")
         run_id = run["run_id"]
-        runs = {b: runner.Evaluation() for b in ("B0", "B1", "B2")}
+        runs = {}
         items = load_dev()
-        for b, result in runs.items():
+        history = []
+        sources = [(FULL / "dev/cells", b) for b in ("B0", "B1", "B2")]
+        if retest_b2:
+            sources.extend((FULL / "dev/repair/cells", b) for b in ("B1", "B2"))
+        for directory, b in sources:
+            result = runner.Evaluation()
+            history.append(result)
+            runs[b] = result
             for repeat in range(1, runner.REPEATS + 1):
                 for q in items:
                     tid = f"{run_id}-final-{b}-{q.id}-{repeat}"
-                    cell = json.loads(
-                        (
-                            FULL / "dev/cells" / (sha256(tid.encode()).hexdigest() + ".json")
-                        ).read_text()
-                    )
+                    filename = sha256(tid.encode()).hexdigest() + ".json"
+                    cell = json.loads((directory / filename).read_text())
                     trace = runner.TraceRecord.model_validate(cell["trace"])
                     obs = runner.Observation.model_validate(cell["observation"])
                     require_dev(trace)
@@ -469,13 +502,21 @@ def resume_after_dev(cap, *, repair=False):
                             invalid_citations=cell["invalid_citations"],
                         )
                     )
-        paid = [json.loads(r[0]) for r in db.execute("SELECT result FROM charges")]
+        if retest_b2 and dev_gate(runs)["metrics"] != pause["metrics"]:
+            raise ValueError("previous Dev comparison changed")
+        paid = []
+        for actual, result in db.execute("SELECT actual, result FROM charges"):
+            bill = json.loads(result)
+            if actual != bill["cost_usd"]:
+                raise ValueError("Dev receipt mismatch")
+            paid.append(bill)
         if (
-            sum(c["role"] == "judge" for c in paid) != 108
+            sum(c["role"] == "judge" for c in paid) != 36 * len(history)
+            or sum(c["role"] == "plan" for c in paid) != (pause["plans"] if retest_b2 else 0)
             or not isclose(fsum(c["cost_usd"] for c in paid), run["used"], abs_tol=1e-12, rel_tol=0)
             or not isclose(
-                fsum(c["cost_usd"] for c in paid if c["role"] == "answer"),
-                fsum(o.cost_usd for r in runs.values() for o in r.rows),
+                fsum(c["cost_usd"] for c in paid if c["role"] in ("answer", "plan")),
+                fsum(o.cost_usd for r in history for o in r.rows),
                 abs_tol=1e-12,
                 rel_tol=0,
             )
@@ -483,8 +524,8 @@ def resume_after_dev(cap, *, repair=False):
             raise ValueError("Dev checkpoint charges differ")
         previous = {r[0] for r in db.execute("SELECT operation FROM charges")}
         db.execute("UPDATE run SET resume_count=resume_count+1")
-    if repair:
-        return repair_dev(Factory(FULL), items, run_id, runs, previous)
+    if repair or retest_b2:
+        return repair_dev(Factory(FULL), items, run_id, runs, previous, retest_b2=retest_b2)
     return runner.run_suite(Factory(FULL), run_id, directory=ROOT / "reports", completed_dev=runs)
 
 
@@ -503,10 +544,12 @@ def main():
         "--max-cost-usd", type=stage_cap, help="Stage 3B budget in USD (0 < cap <= 5)"
     )
     parser.add_argument("--resume-after-dev", action="store_true")
-    parser.add_argument("--repair-dev", action="store_true")
+    checkpoint = parser.add_mutually_exclusive_group()
+    checkpoint.add_argument("--repair-dev", action="store_true")
+    checkpoint.add_argument("--retest-b2", action="store_true")
     args = parser.parse_args()
-    if args.repair_dev and not args.resume_after_dev:
-        parser.error("repair requires the approved shutdown checkpoint")
+    if (args.repair_dev or args.retest_b2) and not args.resume_after_dev:
+        parser.error("repair requires the approved checkpoint")
     if args.resume_after_dev and not args.stage3b_approved:
         parser.error("resume requires approved Stage 3B")
     if args.stage3b_approved != (args.max_cost_usd is not None):
@@ -516,7 +559,7 @@ def main():
         # No credentials or transport required to prove a pre-dispatch denial.
         print(micro_breaker(FULL, None))
     elif args.resume_after_dev:
-        resume_after_dev(args.max_cost_usd, repair=args.repair_dev)
+        resume_after_dev(args.max_cost_usd, repair=args.repair_dev, retest_b2=args.retest_b2)
     else:
         run_full(args.max_cost_usd)
 

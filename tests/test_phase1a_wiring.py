@@ -823,6 +823,71 @@ def test_repaired_dev_gate_requires_gain_and_perfect_c4(score, c4, passes):
         wiring.dev_gate(runs)
 
 
+@pytest.mark.parametrize("noisy", [True, False])
+def test_b2_retest_only_dispatches_new_cells_and_checks_variance(cli, monkeypatch, noisy):
+    folder = wiring.FULL
+    path = folder / "ledger.sqlite"
+    run_id = billing.start_ledger(path, 4.94)
+    (folder / "dev").mkdir()
+    (folder / "dev-gate.json").write_text("previous")
+    original = {b: wiring.runner.Evaluation() for b in ("B0", "B1", "B2")}
+    for run in original.values():
+        run.rows = [
+            wiring.runner.Observation(
+                sample_id=str(i), repeat=r, category="C4" if i < 3 else "C1",
+                cost_usd=0, latency_ms=0, sample_score=1 if i < 3 else 0.5,
+            )
+            for r in (1, 2, 3) for i in range(15)
+        ]
+
+    def evaluate(runtime, items, name, policy, identity):
+        assert name == "B2" and identity == run_id
+        new = wiring.runner.Evaluation()
+        with closing(Ledger(path)) as ledger:
+            meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], fake_provider([]))
+            for row in original[name].rows:
+                score = 1 if row.category == "C4" else 0.8 - (0.2 if noisy and row.repeat == 1 else 0)
+                new.rows.append(row.model_copy(update={"sample_score": score}))
+                meter.arm(f"{row.sample_id}-{row.repeat}", "answer")
+                meter.create(**Sampling(model=MODEL).options())
+                new.dev.append(NS(trace=NS(usage=[NS(step="answer", cost_usd=meter.record["cost_usd"])])))
+                if row.category != "C4":
+                    meter.arm(f"judge-{row.sample_id}-{row.repeat}", "judge")
+                    meter.create(**Sampling(model=MODEL).options())
+        return new
+
+    monkeypatch.setattr(wiring.runner, "evaluate", evaluate)
+    factory = Mock(folder=folder, return_value=nullcontext(NS()))
+    wiring.repair_dev(factory, (), run_id, original, set(), retest_b2=True)
+    factory.assert_called_once_with("dev")
+    assert (folder / "dev-gate.json").read_text() == "previous"
+    result = json.loads((folder / "dev-retest-gate.json").read_text())
+    assert result["passed"] is not noisy and result["b2_c4"] == 1
+    if noisy:
+        assert result["metrics"]["B2"]["std"] > 0.03
+        wiring.runner.run_suite.assert_not_called()
+    else:
+        wiring.runner.run_suite.assert_called_once()
+        selected = wiring.runner.run_suite.call_args.kwargs["completed_dev"]
+        assert selected["B0"] is original["B0"] and selected["B1"] is original["B1"]
+        assert selected["B2"] is not original["B2"]
+    with pytest.raises(ValueError, match="already attempted"):
+        wiring.verify_repair(folder)
+
+
+def test_b2_retest_requires_pinned_inputs_and_exclusive_approval(cli):
+    args = ("--stage3b-approved", "--max-cost-usd", "4.94", "--retest-b2")
+    with pytest.raises(SystemExit):
+        cli(*args)
+    with pytest.raises(SystemExit):
+        cli(*args, "--resume-after-dev", "--repair-dev")
+    billing.start_ledger(wiring.FULL / "ledger.sqlite", 4.94)
+    (wiring.FULL / "dev-gate.json").write_text("{}")
+    with pytest.raises(ValueError, match="changed Dev checkpoint"):
+        cli(*args, "--resume-after-dev")
+    wiring.runner.run_suite.assert_not_called()
+
+
 def test_resume_cloned_runtime_advances_only_after_ingestion(cli, monkeypatch):
     folder = wiring.FULL
     path = folder / "ledger.sqlite"

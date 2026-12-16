@@ -2,6 +2,12 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3B_B2_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3b-full-benchmark-codex` 按选项 1 续接。已只读核验原账本完整、532 笔全结、累计 0.294685671 USD、盲测零预留。下一步修复 `code_harness/router/retrieval.py` 并离线复核一次性恢复入口。仅重测 Dev B2 45 格，均分、标准差与 C4 全过才进入原盲锁流程，预算上限 4.94 USD。
+
+**2026-12-16 · codex · LOCALLY_VERIFIED**。完成 `249563f` 的深搜增量融合、L3 选词和置信度修复。新增 `eval_suite/wiring.py` 的一次性 B2 重测与前置标准差检查。账本副本离线验证 225 格，复原 B0、B1、上轮 B2，全数与历史门控一致，二次恢复被拒绝。非盲锁用例 222 通过、4 排除，Ruff 在 code_harness、eval_suite、tests、adapters 通过。下一步按 [入口说明](eval_suite/USAGE.md) 使用原账本重测并核账。
+
+## 上轮诊断
+
 **2026-12-15 · codex · STAGE_3B_BLOCKED_ADR_002 · LOCALLY_VERIFIED**。当前任务按协调者要求停在 Dev 诊断。已提交 `e3ec1a2`（通用修复）和 `2cd07f5`（断点与双条件检查）。复用 B0，重测 90 格。B2 0.629593 ± 0.041378 对 B0 0.603056 ± 0.016777，6 胜 2 平 7 负，C4 全对，零硬幻觉。均分和 C4 通过，标准差超过 ADR-002 的 0.03 上限，原程序在盲测前退出。未运行进化、B3 和真数据页面验收，未写正式四报表或实验卡，Gate 3 未就绪。
 
 - [Dev 诊断与波动分解](docs/STAGE3B_BENCHMARK_REPORT.md) · [汇总](artifacts/stage3b/dev_diagnostics.json) · [45 条脱敏审计记录](artifacts/stage3b/dev_b2_audit.jsonl)。非盲锁单测 216 通过、4 排除。两题共同贡献本轮方差的 81.94%，可答题 B2 均分仍低于 B0。
