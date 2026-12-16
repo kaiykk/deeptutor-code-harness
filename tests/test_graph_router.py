@@ -833,3 +833,86 @@ def test_expansion_separation_and_deep_file_window(tmp_path):
     assert len(calls) == 2
     raw = retrieve(idx, root, "如何释放缓冲区")
     assert not any(x.step.startswith("L3 grep_symbol") for x in raw.usage)
+
+
+def test_original_hits_control_route_and_survive_new_high_scoring_hits(tmp_path, monkeypatch):
+    from code_harness.router.retrieval import _fuse
+
+    root, idx = synthetic_index(tmp_path, {
+        "core.py": "def launch(): return 1",
+        "alt.py": "def resolve(): return 2",
+    })
+    first = idx.search("launch", 1)[0].model_copy(update={"cosine": 0.8})
+    extra = idx.search("resolve", 1)[0].model_copy(update={"cosine": 1, "score": 10})
+    duplicate = first.model_copy(update={"score": 20})
+    assert _fuse([first], [duplicate, extra], 2) == [first, extra]
+    assert _fuse([first], [extra], 1) == [first]
+    searches, plans = [], []
+
+    def search(text, k, *, exact):
+        searches.append(text)
+        return [extra] if text == "resolve return" else [first]
+
+    def planner(text):
+        plans.append(text)
+        return ["resolve", "return"], Usage(
+            step="expand_query", prompt_tokens=8, completion_tokens=3, cost_usd=0.001, latency_ms=1
+        )
+
+    monkeypatch.setattr(idx, "search", search)
+    fast = retrieve(idx, root, "launch() 在哪里", planner=planner)
+    assert fast.route_type == "FAST_SINGLE_HOP" and not plans
+    assert searches == ["launch() 在哪里"]
+    for text, route in (("launch 参数", "DEEP_MULTI_HOP"), ("launch 冲突", "CONFLICT_AUDIT")):
+        deep = retrieve(idx, root, text, planner=planner)
+        assert deep.route_type == route and deep.escalated == (route == "DEEP_MULTI_HOP")
+        assert searches[-2:] == [text, "resolve return"] and plans.count(text) == 1
+        assert deep.evidence[:1] == fast.evidence
+        assert any(e.file_path == "alt.py" for e in deep.evidence[1:])
+        assert deep.graph.nodes[0].symbol == "launch"
+        assert sum(u.step == "expand_query" for u in deep.usage) == 1
+
+
+def test_grep_prefers_question_then_local_source_then_unique_definition(tmp_path):
+    from code_harness.router.retrieval import _grep_pattern
+
+    root, idx = synthetic_index(tmp_path, {
+        "cache.py": "class StreamCache:\n    mode = 'Buffered'",
+        "unrelated.py": "# postpones",
+        "guide.md": "README mentions deferring",
+    })
+    hits = idx.search("StreamCache", 1)
+    node = hits[0].node
+    result = SimpleNamespace(
+        evidence=[SimpleNamespace(excerpt="StreamCache")],
+        graph=SimpleNamespace(nodes=[node]),
+    )
+
+    def pattern(text, words, anchors=(node,)):
+        return _grep_pattern(idx, root, text, result, hits, anchors, words)
+
+    for terms in (["postpones", "buffered"], ["deferring", "unrelated"]):
+        assert pattern("StreamCache 和 flush_pending()", terms) == "flush_pending"
+        assert pattern("StreamCache 如何运行", terms) == "StreamCache"
+        assert pattern("task config 的 manual.md", terms) == "manual.md"
+        assert pattern("支持 safe-mode", terms) == "safe-mode"
+    assert pattern("如何缓冲", ["postpones", "buffered"]) == "Buffered"
+    assert pattern("如何缓冲", ["buffered", "streamcache"]) == "StreamCache"
+    assert pattern("如何缓冲", ["postpones"], ()) == "StreamCache"
+    result.graph.nodes.clear()
+    assert pattern("如何缓冲", ["postpones"], ()) is None
+
+
+def test_unmatched_synonyms_cannot_dilute_confidence_or_supply_missing_literals():
+    from code_harness.router.retrieval import _strength
+
+    item = SimpleNamespace(file_path="engine.py", excerpt="def render(): return frame")
+    for text in ("怎样生成画面", "render 如何生成画面"):
+        def confidence(words):
+            return _strength(text, [item], False, 0.38, words)
+
+        assert confidence(["frame"]) == confidence(["frame", "buffer", "pixels", "canvas"])
+        assert confidence(["frame"]) >= 0.45
+        assert confidence([]) == confidence(["absent", "unseen"])
+        assert confidence(["render", "frame", "return"]) <= confidence([]) + 0.25
+    assert _strength("支持 render_v2", [item], True, 1, ["frame", "render", "return"]) == 0

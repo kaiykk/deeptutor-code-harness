@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from itertools import zip_longest
 from pathlib import Path
 from time import perf_counter
 
@@ -63,6 +64,13 @@ def _focus(query):
     return required, sorted(keywords, key=lambda w: w.lower() in LOW_PRIORITY)
 
 
+def _missing(required, text):
+    return [
+        name for name in required
+        if not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I | re.ASCII)
+    ]
+
+
 def _strength(query, evidence, unique, cosine=0.0, expansion=()):
     if not evidence:
         return 0.0
@@ -70,41 +78,36 @@ def _strength(query, evidence, unique, cosine=0.0, expansion=()):
     text = "\n".join(e.excerpt for e in evidence)
     available = set(terms(text))
     available.update(w.lower() for w in re.findall(TOKEN, text))
-    if any(
-        not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I | re.ASCII)
-        for name in required
-    ):
+    if _missing(required, text):
         return 0.0
     wanted = {w.lower() for w in words}
     chinese = {w for w in terms(query) if len(w) == 2 and CJK.match(w)}
-    if not CJK.search(query) and not expansion:
+    if not CJK.search(query):
         wanted = wanted or set(terms(query)) - STOP
         overlap = len(wanted & available) / max(1, len(wanted))
         strength = 0.95 if unique and overlap == 1 else 0.8 * overlap
         if not unique and len(wanted) == 1:
             strength = min(strength, 0.6)
     else:
-        # Hypotheses from the planner are soft signals only. Never let them
-        # satisfy an absent literal or vote twice for a term in the question.
-        extra = set(terms(" ".join(expansion))) - STOP - LOW_PRIORITY - wanted
-        lexical = wanted | extra
         signals = [max(0.0, min(1.0, cosine))]
-        if lexical:
-            overlap = len(lexical & available) / len(lexical)
-            signals.append(overlap)
+        if wanted:
+            signals.append(len(wanted & available) / len(wanted))
         if chinese and len(CJK.findall(text)) >= max(4, len(text) // 10):
             signals.append(len(chinese & available) / len(chinese))
         strength = sum(signals) / len(signals)
         if unique and required:
             strength = min(1.0, strength + 0.1)
-        # A single generic word or a weak semantic match alone cannot
-        # establish high confidence on a mixed-language question.
-        if lexical and not lexical.intersection(available):
+        if wanted and not wanted & available:
             strength = min(strength, 0.4)
-        if len(lexical) == 1 and not required:
+        if len(wanted) == 1 and not required:
             strength = min(strength, 0.6)
-        if cosine < 0.25 and not required:
-            strength = min(strength, 0.4)
+    # Keep the denominator independent of the plan. Only two distinct,
+    # corroborated tokens can contribute, never parts of an original identifier.
+    extra = set(terms(" ".join(expansion))) - STOP - LOW_PRIORITY - set(terms(query))
+    matched = extra & available
+    strength = min(1.0, strength + 0.125 * min(2, len(matched)))
+    if CJK.search(query) and cosine < 0.25 and not required:
+        strength = min(strength, 0.4)
     if not asks_for_tests(query) and all(is_test_path(e.file_path) for e in evidence):
         return min(strength, 0.4)
     return strength
@@ -247,43 +250,58 @@ def _linked_chunk(index, excerpt, pattern):
     return None
 
 
+def _grep_pattern(index, root, query, result, pool, anchors, expansion):
+    required, keywords = _focus(query)
+    seen = "\n".join(e.excerpt for e in result.evidence)
+    for word in _missing(required, seen):
+        if re.fullmatch(TOKEN, word):
+            return word
+    for word in [*required, *keywords]:
+        if re.fullmatch(TOKEN, word) and word.lower() not in LOW_PRIORITY:
+            return word
+    if not expansion:
+        return None
+
+    # grep is case-sensitive. Use the spelling in pinned code, with local
+    # definitions first, then tokens supported across the retrieved files.
+    options = {w.lower() for w in _focus(" ".join(expansion))[1]} - LOW_PRIORITY
+    nodes = [*anchors, *(h.node for h in pool)]
+    paths = dict.fromkeys(n.file_path for n in nodes if Path(n.file_path).suffix in LANGUAGES)
+    for node in nodes:
+        if node.file_path in paths and node.symbol.lower() in options and (
+            index.graph.kinds[node.node_id] in {"Class", "Function", "Interface"}
+        ):
+            return node.symbol
+    support = Counter()
+    for path in paths:
+        source = read_source(root, path, index.graph.pins) or ""
+        support.update(dict.fromkeys(
+            (w for w in re.findall(TOKEN, source) if w.lower() in options), 1
+        ))
+    if support:
+        return support.most_common(1)[0][0]
+    for node in [*anchors, *result.graph.nodes]:
+        if (
+            index.graph.kinds[node.node_id] in {"Class", "Function", "Interface"}
+            and index.definitions[node.symbol.lower()] == 1
+        ):
+            return node.symbol
+    return None
+
+
 def _dynamic(index, root, query, result, policy, pool, anchors, expansion=()):
     if not policy.max_tool_steps:
         return
-    required, keywords = _focus(query)
-    seen = "\n".join(e.excerpt for e in result.evidence)
-    missing = [w for w in required if w not in seen]
-    options = [w for w in missing if re.fullmatch(TOKEN, w)] or [
-        *keywords, *_focus(" ".join(expansion))[1]
-    ]
-    if not options:
-        return
-
-    def rarity(word):
-        count = len(index.sparse.postings.get(word.lower(), ()))
-        literal = "-" in word or "." in word
-        return word.lower() in LOW_PRIORITY, not (count or literal), count
-
-    pattern = min(options, key=rarity)
     start = perf_counter()
+    pattern = _grep_pattern(index, root, query, result, pool, anchors, expansion)
+    if not pattern:
+        return
     # Rank files before the bounded grep truncates its output.
     pins = index.graph.pins
     ranked = dict.fromkeys(n.file_path for n in anchors)
     ranked.update(dict.fromkeys(h.node.file_path for h in pool))
     testing = asks_for_tests(query)
     audit = result.route_type == "CONFLICT_AUDIT"
-    if not audit and not required and index.definitions[pattern.lower()] > 1:
-        # Follow a disambiguated implementation to its callers instead of
-        # grepping the repository for a common, overloaded name.
-        selected = {n.node_id for n in result.graph.nodes}
-        for node in anchors:
-            if (
-                index.graph.kinds[node.node_id] in {"Class", "Interface"}
-                and node.node_id in selected
-                and index.definitions[node.symbol.lower()] == 1
-            ):
-                pattern = node.symbol
-                break
 
     def priority(path):
         preferred = DOCS if audit else LANGUAGES
@@ -340,17 +358,19 @@ def _dynamic(index, root, query, result, policy, pool, anchors, expansion=()):
         )
 
 
-def _fuse(original, translated, limit):
-    votes = Counter()
-    candidates = {}
-    lexical = sorted((h for h in translated if h.bm25 > 0), key=lambda h: -h.bm25)
-    for hits in (translated, original, lexical):
-        for rank, hit in enumerate(hits):
-            key = (hit.node.node_id, hit.node.start_line)
-            votes[key] += (0.5 if hits is lexical else 1) / (5 + rank)
-            if key not in candidates or hit.score > candidates[key].score:
-                candidates[key] = hit
-    return [candidates[key] for key, _ in votes.most_common(limit)]
+def _fuse(original, translated, limit, *, keep=3):
+    """Pin the fast hits, then alternate ranks with original winning ties."""
+    def key(hit):
+        return hit.node.node_id, hit.node.start_line
+
+    selected = {key(h): h for h in original[:keep]}
+    for pair in zip_longest(original[keep:], translated):
+        for hit in pair:
+            if len(selected) >= limit:
+                return list(selected.values())[:limit]
+            if hit is not None and hit.score > 0:
+                selected.setdefault(key(hit), hit)
+    return list(selected.values())[:limit]
 
 
 def retrieve(
@@ -402,33 +422,6 @@ def retrieve(
     )
     if hybrid_only:
         return result
-    expansion = []
-    if planner and (CJK.search(query) or result.confidence < policy.min_confidence):
-        plan = planner(query)
-        if plan is not None:
-            expansion, bill = plan
-            result.usage.append(bill)
-    if expansion:
-        start = perf_counter()
-        expanded = " ".join(expansion)
-        keywords += _focus(expanded)[1]
-        # Fuse independent ranks. Keep both the untranslated semantic search
-        # and the expanded BM25 + vector search in the bounded candidate pool.
-        translated = index.search(expanded, policy.deep_k * 8, exact=True)
-        pool = _fuse(pool, translated, policy.deep_k * 8)
-        hits = pool[: policy.fast_k]
-        result.evidence = [
-            item for hit in hits if (item := _excerpt(root, hit.node, index.graph.pins, keywords))
-        ]
-        unique = any(h.unique for h in hits)
-        cosine = max(cosine, max((h.cosine for h in hits), default=0.0))
-        result.confidence = _strength(query, result.evidence, unique, cosine, expansion)
-        result.usage.append(
-            measured(
-                f"hybrid expanded={len(expansion)} confidence={result.confidence:.3f}",
-                start,
-            )
-        )
     shortcut = (
         policy.prefer_exact_symbol
         and unique
@@ -446,6 +439,21 @@ def retrieve(
     if result.route_type == "FAST_SINGLE_HOP":
         result.graph.nodes = [index.graph.nodes[i] for i in seeds]
         return result
+
+    # Routing and the initial evidence prefix are final before any paid plan.
+    expansion = []
+    if planner:
+        plan = planner(query)
+        if plan is not None:
+            expansion, bill = plan
+            result.usage.append(bill)
+    if expansion:
+        start = perf_counter()
+        expanded = " ".join(expansion)
+        keywords += _focus(expanded)[1]
+        translated = index.search(expanded, policy.deep_k * 8, exact=True)
+        pool = _fuse(pool, translated, policy.deep_k * 8, keep=len(hits))
+        result.usage.append(measured(f"hybrid expanded={len(expansion)}", start))
 
     start = perf_counter()
     # Give an audit both kinds of sources. For long mixed-language questions
