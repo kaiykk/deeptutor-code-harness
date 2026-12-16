@@ -2,6 +2,14 @@
 
 ## 当前状态
 
+**2026-12-15 · codex · STAGE_3B_BLOCKED_ADR_002 · LOCALLY_VERIFIED**。当前任务按协调者要求停在 Dev 诊断。已提交 `e3ec1a2`（通用修复）和 `2cd07f5`（断点与双条件检查）。复用 B0，重测 90 格。B2 0.629593 ± 0.041378 对 B0 0.603056 ± 0.016777，6 胜 2 平 7 负，C4 全对，零硬幻觉。均分和 C4 通过，标准差超过 ADR-002 的 0.03 上限，原程序在盲测前退出。未运行进化、B3 和真数据页面验收，未写正式四报表或实验卡，Gate 3 未就绪。
+
+- [Dev 诊断与波动分解](docs/STAGE3B_BENCHMARK_REPORT.md) · [汇总](artifacts/stage3b/dev_diagnostics.json) · [45 条脱敏审计记录](artifacts/stage3b/dev_b2_audit.jsonl)。非盲锁单测 216 通过、4 排除。两题共同贡献本轮方差的 81.94%，可答题 B2 均分仍低于 B0。
+- 私有 `.cache/stage3b/ledger.sqlite` 的 resume_count 已为 2，Dev TASKS_READY，Holdout CLONED 零预留。532/532 已结，新费 0.068610030 USD，累计 0.294685671 USD，剩余 4.645314329 USD。原始格保留在 `dev/cells/`，新 90 格在 `dev/repair/cells/`。保留原模型、图索引、向量缓存、端口记录和源码缓存链接。历史关机清单不再对应当前账本，禁止重放或恢复覆盖。
+- 下一步由协调者上报用户，按 ADR-002 第 4 节决定独立扩充精标至 40–60 题的安排。未授权不得付费续跑、启动盲测或推送。
+
+## 本轮过程记录
+
 **2026-12-15 · codex · STAGE_3B_REPAIR_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3b-full-benchmark-codex` 续接方案 A。已只读复核暂停清单和 149 项摘要，账本与备份均为 325 笔已结、无盲测预留。先修复引用门、跨语言置信度与计费检索，离线验收后仅重测 Dev B1/B2。复用 B0，保留原账本与 4.94 USD 上限。未通过 Dev 均分与 C4 门槛不得启动盲测。
 
 **2026-12-15 · codex · LOCALLY_VERIFIED**。完成 `code_harness/{executor,router,verifier}/`、`eval_suite/{billing,wiring}.py` 与初始快路阈值修复。规划请求独立预留结算，错误 JSON 仍计费。非盲锁用例 211 通过，4 项按盲锁要求排除。下一步在原账本上校验并接续关机断点，未派发新请求。
