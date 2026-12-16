@@ -23,7 +23,7 @@ out/
 
 # Local caches, cloned benchmark target repos & DB files
 .cache/
-data/cloned_repos/
+data/cloned_repos
 data/indices/
 *.sqlite
 *.sqlite3

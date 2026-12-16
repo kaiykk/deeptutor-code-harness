@@ -762,3 +762,74 @@ def test_document_reference_must_resolve_to_one_pinned_source(tmp_path):
         1,
     )
     assert _linked_chunk(idx, "Read src/stream.py", "unrelated") is None
+
+
+def test_validated_file_anchors_and_redundant_labels(repo, index):
+    from code_harness.router import gate_generation
+
+    found = retrieve(index, repo, "launch")
+    found.evidence = [e for e in found.evidence if e.symbol == "launch"]
+    assert found.evidence[0].start_line == 7
+    good = [claim(symbol=name) for name in ("app.py", "app", "launch")]
+    bad = [claim(symbol="bogus"), claim(start=6)]
+
+    def gate(extra, text="ok"):
+        draft = MockExecutor([*good, *bad, *extra]).execute("launch", [])
+        draft.answer = text
+        return gate_generation(index, repo, found, HarnessPolicy(), draft)[:2]
+
+    text, refs = gate([])
+    assert text == "ok" and [c.symbol for c in refs] == ["app.py", "app", "launch"]
+    for invalid in (claim("missing.py"), claim(start=0), claim(end=11), claim(start=1, end=1)):
+        assert gate([invalid])[0].startswith("ABSTAIN")
+    assert not gate([], "app.py:L6")[1]
+    assert not gate([], "unknown.py:1")[1]
+    found.route_type = "CONFLICT_AUDIT"
+    assert not gate([])[1]
+    assert not verify_citation(repo, REPO, SHA, claim(end=11, symbol="app")).symbol_hit
+
+
+def test_cross_language_support_and_precise_tokens():
+    from code_harness.router.retrieval import _focus, _strength
+
+    required, words = _focus("task config 的 allowed-tools 在 SKILL.md 吗")
+    assert required == ["allowed-tools"]
+    assert words == ["allowed-tools", "SKILL.md", "task", "config"]
+    item = SimpleNamespace(file_path="src/pool.py", excerpt="def release_buffer(): pass")
+    assert _strength("释放缓冲区", [item], False, 0.6) >= 0.45
+    assert _strength("释放缓冲区", [item], False, 0.6, ["release", "buffer"]) >= 0.70
+    assert _strength("释放缓冲区", [item], False, 0.1, ["release", "buffer"]) < 0.45
+    assert _strength("哪里定义 release_buffer", [item], True, 0.65) >= 0.7
+    for literal in ("ghost_buffer", "GhostPool", "ghost-mode", "ghost()", "pool.ghost_limit"):
+        assert _strength(f"支持 {literal}", [item], True, 1, ["release", "buffer"]) == 0
+
+
+def test_expansion_separation_and_deep_file_window(tmp_path):
+    from code_harness.router.retrieval import _excerpt
+
+    root, idx = synthetic_index(tmp_path, {
+        "manual.md": "intro\n" * 92 + "release_buffer releases the pool\n",
+        "entry.py": "def release_buffer(): pass",
+    })
+    node = next(n for n in idx.graph.nodes.values() if n.file_path == "manual.md" and n.end_line == 93)
+    window = _excerpt(root, node, idx.graph.pins, ["release_buffer"])
+    assert window.start_line > 40 and window.end_line == 93 and "release_buffer" in window.excerpt
+    calls = []
+
+    def plan(query):
+        calls.append(query)
+        return ["release", "buffer", "pool"], Usage(
+            step="plan", prompt_tokens=1, completion_tokens=1, cost_usd=0.001, latency_ms=1
+        )
+
+    retrieve(idx, root, "释放缓冲区", baseline="B1", planner=plan)
+    retrieve(idx, root, "release_buffer", baseline="B2", planner=plan)
+    assert not calls
+    for baseline in ("B2", "B3"):
+        result = retrieve(idx, root, "如何释放缓冲区", baseline=baseline, planner=plan)
+        assert sum(x.step == "plan" for x in result.usage) == 1
+        assert any(e.file_path == "manual.md" and e.end_line == 93 for e in result.evidence)
+        assert any(x.step.startswith("L3 grep_symbol") for x in result.usage)
+    assert len(calls) == 2
+    raw = retrieve(idx, root, "如何释放缓冲区")
+    assert not any(x.step.startswith("L3 grep_symbol") for x in raw.usage)

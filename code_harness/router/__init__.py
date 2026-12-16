@@ -47,29 +47,38 @@ def gate_generation(index, repo_root, found, policy, generated, *, diagnostics=N
         usage.extend(generated.usage)
     if generated is not None and sufficient(found, policy):
         start = perf_counter()
+        fatal = False
         for claim in generated.citations:
             checked = verify_citation(
                 repo_root, index.repo_id, index.commit_sha, claim, pins=index.graph.pins
             )
-            if (
-                checked
-                and checked.path_exists
-                and checked.lines_valid
-                and checked.symbol_hit
-                and any(
-                    e.file_path == claim.file_path
-                    and e.start_line <= claim.start_line
-                    and e.end_line >= claim.end_line
-                    for e in found.evidence
-                )
+            if not checked or not checked.path_exists or not checked.lines_valid:
+                fatal = True
+                continue
+            spans = [e for e in found.evidence if e.file_path == claim.file_path]
+            if checked.symbol_hit and any(
+                e.start_line <= claim.start_line and e.end_line >= claim.end_line for e in spans
             ):
                 citations.append(checked)
+            elif not any(
+                e.start_line <= claim.end_line
+                and claim.start_line <= e.end_line
+                and e.start_line - 5 <= claim.start_line
+                and claim.end_line <= e.end_line + 5
+                for e in spans
+            ):
+                # Never accept an unrelated span, even in a real pinned file.
+                fatal = True
         invalid = len(generated.citations) - len(citations)
         if not inline_references_valid(generated.answer, citations):
+            fatal = True
             invalid += 1
         conflict = found.route_type == "CONFLICT_AUDIT"
-        both = {Path(c.file_path).suffix.lower() in DOCS for c in citations} == {True, False}
-        if invalid:
+        both = {Path(c.file_path).suffix.lower() in DOCS for c in citations} == {
+            True,
+            False,
+        }
+        if fatal or (invalid and not citations):
             decision = "invalid_citation"
         elif not generated.answer.strip():
             decision = "empty_draft"
@@ -104,11 +113,12 @@ def run_query(
     category: str | None = None,
     run_id: str = "interactive",
     sample_id: str | None = None,
+    planner=None,
 ) -> TraceRecord:
     """Return an unjudged trace. Stage 2C must set passed/sample_score before reporting."""
     policy = policy or HarnessPolicy()
     executor = executor or DeepSeekApiExecutor()
-    found = retrieve(index, repo_root, query, policy=policy, baseline=baseline)
+    found = retrieve(index, repo_root, query, policy=policy, baseline=baseline, planner=planner)
     usage = found.usage
     generated = None
     if sufficient(found, policy):

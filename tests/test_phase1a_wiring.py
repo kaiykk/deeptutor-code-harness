@@ -739,3 +739,47 @@ def test_resume_refuses_missing_incomplete_or_charged_blind_ledger(cli):
     with pytest.raises(ValueError, match="pre-blind ledger"):
         cli(*args)
     wiring.runner.run_suite.assert_not_called()
+
+
+@pytest.mark.parametrize("valid_plan", [True, False])
+def test_one_metered_plan_preserves_usage_on_invalid_json(tmp_path, valid_plan):
+    from functools import partial
+
+    calls = []
+    provider = fake_provider(calls)
+    original = provider.chat.completions.create
+
+    def create(**options):
+        result = original(**options)
+        if len(calls) == 1:
+            content = '{"terms":["frame","build","render"]}' if valid_plan else '{}'
+        else:
+            content = '{"answer":"ABSTAIN","citations":[]}'
+        result.choices = [NS(message=NS(content=content))]
+        return result
+
+    provider.chat.completions.create = create
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / "render.py").write_text("def build_frame(): return 1")
+    idx = build_index(root, "org/repo", "1" * 40, tmp_path / "idx", embedder=HashEmbedder())
+    path = tmp_path / "ledger.sqlite"
+    billing.start_ledger(path, 0.5)
+    req = wiring.runner.Request(idx.repo_id, idx.commit_sha, "如何渲染", Sampling(), HarnessPolicy())
+    with closing(Ledger(path)) as ledger:
+        meter = billing.Meter(ledger, wiring.PINS["dev"]["repo_id"], provider)
+        executor = wiring.DeepSeekApiExecutor(client=meter, model=MODEL, pricing=meter)
+        answer = wiring.graph_answer(
+            idx, root, executor, "B2", req,
+            planner=partial(wiring.invoke, meter, "plan", executor.expand_query),
+            generate=partial(wiring.invoke, meter, "answer", executor.execute),
+        )
+        roles = [json.loads(row[0])["role"] for row in ledger.db.execute("SELECT result FROM charges ORDER BY rowid")]
+        assert roles == ["plan", "answer"] and len(calls) == 2
+        assert calls[0]["max_tokens"] == 160 and calls[0]["seed"] == 42
+        assert calls[0]["extra_body"] == {"thinking": {"type": "disabled"}}
+        assert (calls[0]["temperature"], calls[0]["top_p"]) == (0, 1)
+        assert sum(u.cost_usd for u in answer.usage) == pytest.approx(ledger.summary().budget_used_usd)
+        assert sum(u.prompt_tokens for u in answer.usage) == 2000
+        assert sum(u.step.startswith("expand_query") for u in answer.usage) == 1
+        assert any("invalid_plan" in u.step for u in answer.usage) != valid_plan

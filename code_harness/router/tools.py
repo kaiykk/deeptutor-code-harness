@@ -58,3 +58,24 @@ def read_file_range(repo_root: Path, file_path: str, start: int, end: int, *, pi
     if not text:
         return ""
     return "\n".join(text.splitlines()[start - 1 : end])[:2400]
+
+
+def focused_window(source, start, end, keywords):
+    """Locate the strongest line within a pinned span and retain its local context."""
+    from code_harness.graph.store import terms
+
+    lines = source.splitlines()[start - 1 : end]
+    first = 0
+    if keywords and (len(lines) > 40 or sum(map(len, lines)) + len(lines) > 1600):
+        literals = {w.lower() for w in keywords}
+        wanted = set(terms(" ".join(keywords)))
+
+        def score(line):
+            lower = line.lower()
+            return len(wanted.intersection(terms(line))) + sum(2 for w in literals if w in lower)
+
+        target = max(range(len(lines)), key=lambda i: score(lines[i]), default=0)
+        first = max(0, target - 10)
+        while first < target and len("\n".join(lines[first : target + 1])) > 1600:
+            first += 1
+    return start + first, "\n".join(lines[first : first + 40])[:1600].rstrip("\n")

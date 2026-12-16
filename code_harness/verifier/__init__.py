@@ -27,7 +27,8 @@ def verify_citation(
     excerpt = "\n".join(lines[start - 1 : end]) if valid else ""
     context = "\n".join(lines[max(0, start - 6) : end + 5]) if valid else ""
     pattern = r"(?<!\w)" + re.escape(claim.symbol) + r"(?!\w)"
-    hit = bool(claim.symbol.strip() and re.search(pattern, context))
+    file_anchor = claim.symbol in (claim.file_path, Path(claim.file_path).stem)
+    hit = bool(valid and claim.symbol.strip() and (file_anchor or re.search(pattern, context)))
     return Citation(
         repo_id=repo_id,
         commit_sha=commit_sha,

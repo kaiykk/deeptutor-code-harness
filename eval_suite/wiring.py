@@ -41,13 +41,13 @@ def policy_for(policy):
     )
 
 
-def graph_answer(index, root, executor, baseline, req, *, record=None):
+def graph_answer(index, root, executor, baseline, req, *, record=None, planner=None, generate=None):
     if (req.repo_id, req.commit_sha) != (index.repo_id, index.commit_sha):
         raise ValueError("graph identity drift")
     policy = policy_for(req.policy)
-    found = retrieve(index, root, req.query, baseline=baseline, policy=policy)
+    found = retrieve(index, root, req.query, baseline=baseline, policy=policy, planner=planner)
     # One paid draft per cell, even when B2 will suppress the draft for insufficient evidence.
-    draft = executor.execute(req.prompt, found.evidence, hints=policy.sop_hints)
+    draft = (generate or executor.execute)(req.prompt, found.evidence, hints=policy.sop_hints)
     diagnostics = dict(
         decision="ungated",
         model_abstained=draft.answer.strip().startswith("ABSTAIN"),
@@ -139,10 +139,10 @@ def record_dev_draft(folder, meter, baseline, req, draft, diagnostics):
     )
 
 
-def invoke(meter, role, fn, *args):
+def invoke(meter, role, fn, *args, **kwargs):
     rounds = fn.max_rounds if isinstance(fn, NativeB0) else 1
     meter.arm(uuid4().hex, role, native_rounds=rounds)
-    value = fn(*args)
+    value = fn(*args, **kwargs)
     if not meter.record or meter.record["role"] != role:
         raise RuntimeError("missing settlement")
     return value
@@ -190,11 +190,22 @@ def runtime(folder, ledger_path, split):
         with native(folder, clean, pins, encoder, meter, meter.cost, max_rounds=3) as kb:
             encoder.indexing = False
             kb.timeout = 300
-            backends = {"B0": kb}
             record = partial(record_dev_draft, folder, meter) if split == "dev" else None
-            for baseline in ("B1", "B2", "B3"):
+            hybrid = partial(graph_answer, index, clean, executor, "B1", record=record)
+            backends = {
+                "B0": partial(answer_for_scoring, meter, "B0", kb),
+                "B1": partial(answer_for_scoring, meter, "B1", hybrid),
+            }
+            for baseline in ("B2", "B3"):
                 backends[baseline] = partial(
-                    graph_answer, index, clean, executor, baseline, record=record
+                    graph_answer,
+                    index,
+                    clean,
+                    executor,
+                    baseline,
+                    record=record,
+                    planner=partial(invoke, meter, "plan", executor.expand_query),
+                    generate=partial(invoke, meter, "answer", executor.execute),
                 )
             if first:
                 ledger.update(rid, checkpoint="INDEXED")
@@ -203,7 +214,7 @@ def runtime(folder, ledger_path, split):
             other = PINS["holdout"]["repo_id"]
             prior = ledger.get(other)["elapsed_ms"]
             session = runner.Runtime(
-                {b: partial(answer_for_scoring, meter, b, fn) for b, fn in backends.items()},
+                backends,
                 partial(verified, index, clean),
                 partial(invoke, meter, "judge", judge),
                 sampling,
@@ -233,7 +244,9 @@ class Factory:
         save(
             self.folder / f"gate-{record.round}.json",
             dict(
-                proposal=record.model_dump(), before=before.model_dump(), after=after.model_dump()
+                proposal=record.model_dump(),
+                before=before.model_dump(),
+                after=after.model_dump(),
             ),
         )
 
@@ -291,7 +304,8 @@ def resume_after_dev(cap):
                 "SELECT count(*) FROM charges WHERE result IS NULL OR actual IS NULL"
             ).fetchone()[0]
             or db.execute(
-                "SELECT count(*) FROM charges WHERE repo_id != ?", (PINS["dev"]["repo_id"],)
+                "SELECT count(*) FROM charges WHERE repo_id != ?",
+                (PINS["dev"]["repo_id"],),
             ).fetchone()[0]
         ):
             raise ValueError("not a settled pre-blind ledger")

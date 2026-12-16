@@ -2,6 +2,12 @@
 
 ## 当前状态
 
+**2026-12-15 · codex · STAGE_3B_REPAIR_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3b-full-benchmark-codex` 续接方案 A。已只读复核暂停清单和 149 项摘要，账本与备份均为 325 笔已结、无盲测预留。先修复引用门、跨语言置信度与计费检索，离线验收后仅重测 Dev B1/B2。复用 B0，保留原账本与 4.94 USD 上限。未通过 Dev 均分与 C4 门槛不得启动盲测。
+
+**2026-12-15 · codex · LOCALLY_VERIFIED**。完成 `code_harness/{executor,router,verifier}/`、`eval_suite/{billing,wiring}.py` 与初始快路阈值修复。规划请求独立预留结算，错误 JSON 仍计费。非盲锁用例 211 通过，4 项按盲锁要求排除。下一步在原账本上校验并接续关机断点，未派发新请求。
+
+## 关机断点
+
 **2026-12-15 · codex · STAGE_3B_PAUSED_BY_USER · LOCALLY_VERIFIED**。用户要求关机暂停。已终止隔离子进程的原生入库，父进程按盲锁协议退出，已核对整组进程退出。未经用户明确续跑不得启动或付费。保留本工作树及依赖的 Stage 3A 环境、模型和 Stage 2C 固定源码缓存，禁止清理。
 
 - 原账本 `.cache/stage3b/ledger.sqlite`、备份 `pause-ledger.sqlite` 与 `pause-checkpoint.json` 均在该私有缓存内。清单 SHA-256 为 `33fc27d3dd1e580d8e8c74b9f813db97c06b64572fbfdb60bfb8c320d2cae477`。325/325 已结算，零待结，Dev 0.226075641 USD，Holdout 零派发，4.94 USD 上限剩余 4.713924359 USD。两份账本和两仓向量缓存 SQLite 完整性均为 ok。

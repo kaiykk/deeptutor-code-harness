@@ -81,7 +81,7 @@ class Meter:
         self.pricing = None
 
     def arm(self, operation, role, *, native_rounds=1):
-        if role not in ("answer", "judge") or (role != "answer" and native_rounds != 1):
+        if role not in ("answer", "judge", "plan") or (role != "answer" and native_rounds != 1):
             raise ValueError("invalid role")
         if type(native_rounds) is not int or not 1 <= native_rounds <= 3:
             raise ValueError("invalid native round limit")
@@ -130,6 +130,8 @@ class Meter:
             seed=42,
             extra_body={"thinking": {"type": "disabled"}},
         )
+        if role == "plan" and (options["max_tokens"] != 160 or options.get("tools")):
+            raise ValueError("invalid planning request")
         if self.limit > 1:
             tools = [t for t in options.pop("tools", []) if t["function"]["name"] == "rag"]
             options.pop("tool_choice", None)
@@ -188,7 +190,7 @@ class Meter:
                 or prompt != hit + miss
                 or not prompt
                 or not completion
-                or completion > OUTPUT_LIMIT
+                or completion > options["max_tokens"]
                 or prompt > INPUT_LIMIT
             ):
                 raise ValueError("invalid usage")
