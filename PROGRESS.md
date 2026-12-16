@@ -6,6 +6,8 @@
 
 **2026-12-15 · codex · LOCALLY_VERIFIED**。完成 `code_harness/{executor,router,verifier}/`、`eval_suite/{billing,wiring}.py` 与初始快路阈值修复。规划请求独立预留结算，错误 JSON 仍计费。非盲锁用例 211 通过，4 项按盲锁要求排除。下一步在原账本上校验并接续关机断点，未派发新请求。
 
+**2026-12-15 · codex · LOCALLY_VERIFIED**。补齐一次性恢复入口（`eval_suite/wiring.py` 和 `eval_suite/USAGE.md`），离线副本重建 135 格，复核 B0 为 0.60305556 ± 0.01677741，重复恢复拒绝。全量非盲锁测试 216 通过，4 排除。下一步按方案 A 在原账本验证 90 格，结果以 `.cache/stage3b/dev-gate.json` 为准。
+
 ## 关机断点
 
 **2026-12-15 · codex · STAGE_3B_PAUSED_BY_USER · LOCALLY_VERIFIED**。用户要求关机暂停。已终止隔离子进程的原生入库，父进程按盲锁协议退出，已核对整组进程退出。未经用户明确续跑不得启动或付费。保留本工作树及依赖的 Stage 3A 环境、模型和 Stage 2C 固定源码缓存，禁止清理。

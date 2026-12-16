@@ -4,7 +4,7 @@ import argparse
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -179,7 +179,8 @@ def runtime(folder, ledger_path, split):
         client() as provider,
     ):
         rid = PINS[split]["repo_id"]
-        first = ledger.get(rid)["checkpoint"] == "PENDING"
+        checkpoint = ledger.get(rid)["checkpoint"]
+        first = checkpoint == "PENDING"
         if first:
             ledger.update(rid, checkpoint="CLONED")
         meter = Meter(ledger, rid, provider)
@@ -207,7 +208,7 @@ def runtime(folder, ledger_path, split):
                     planner=partial(invoke, meter, "plan", executor.expand_query),
                     generate=partial(invoke, meter, "answer", executor.execute),
                 )
-            if first:
+            if first or checkpoint == "CLONED":
                 ledger.update(rid, checkpoint="INDEXED")
                 ledger.update(rid, checkpoint="TASKS_READY")
             # Dev stays open while the synchronous blind child runs. Subtract its time.
@@ -284,7 +285,112 @@ class Factory:
             return ledger.summary()
 
 
-def resume_after_dev(cap):
+PAUSE_SHA256 = "33fc27d3dd1e580d8e8c74b9f813db97c06b64572fbfdb60bfb8c320d2cae477"
+
+
+def verify_pause(folder):
+    """Pin the authorized shutdown snapshot before opening SQLite for writes."""
+    raw = (folder / "pause-checkpoint.json").read_bytes()
+    if sha256(raw).hexdigest() != PAUSE_SHA256:
+        raise ValueError("unexpected pause manifest")
+    manifest = json.loads(raw)
+    for name, expected in manifest["sha256"].items():
+        path = folder / name
+        if path.resolve() != path.absolute() or not path.is_relative_to(folder):
+            raise ValueError("unsafe asset")
+        with path.open("rb") as stream:
+            if file_digest(stream, "sha256").hexdigest() != expected:
+                raise ValueError("changed pause asset")
+    if (folder / "dev/repair").exists() or (folder / "dev-gate.json").exists():
+        raise ValueError("repair already attempted")
+    return manifest
+
+
+def dev_gate(runs):
+    metrics = {name: runner.aggregate(run.rows) for name, run in runs.items()}
+    rows = runs["B2"].rows
+    c4 = [r for r in rows if r.category == "C4"]
+    if any(len(run.rows) != 45 for run in runs.values()) or len(c4) != 9:
+        raise ValueError("incomplete Dev comparison")
+    c4_mean = runner.aggregate(c4).mean
+    hard = sum(r.hard_hallucinations for r in rows)
+    false_answers = sum(r.c4_false_answers for r in rows)
+    passed = (
+        metrics["B2"].mean > max(metrics["B0"].mean, 0.6031)
+        and c4_mean == 1
+        and not hard
+        and not false_answers
+    )
+    return dict(
+        passed=passed,
+        metrics={k: v.model_dump() for k, v in metrics.items()},
+        b2_c4=c4_mean,
+        hard_hallucinations=hard,
+        c4_false_answers=false_answers,
+    )
+
+
+def repair_dev(factory, items, run_id, original, previous):
+    """Leave the original 135 cells immutable. Publish only the selected 45 + 90."""
+    from math import fsum, isclose
+
+    folder = factory.folder
+    audit = folder / "dev/repair"
+    audit.mkdir(mode=0o700)
+    runs = {"B0": original["B0"]}
+    with factory("dev") as runtime:
+        runtime.checkpoint = partial(checkpoint_dev, audit)
+        for baseline in ("B1", "B2"):
+            runs[baseline] = runner.evaluate(
+                runtime, items, baseline, runner.HarnessPolicy(), run_id
+            )
+    gate = dev_gate(runs)
+    with closing(Ledger(folder / "ledger.sqlite", readonly=True)) as ledger:
+        db = ledger.db
+        run = db.execute("SELECT * FROM run").fetchone()
+        bills = []
+        for op, rid, actual, result in db.execute(
+            "SELECT operation,repo_id,actual,result FROM charges"
+        ):
+            if rid != PINS["dev"]["repo_id"] or actual is None or not result:
+                raise ValueError("unexpected charge before blind dispatch")
+            bill = json.loads(result)
+            if bill["cost_usd"] != actual:
+                raise ValueError("Dev receipt mismatch")
+            if op not in previous:
+                bills.append(bill)
+        usage = [u for b in ("B1", "B2") for e in runs[b].dev for u in e.trace.usage]
+        plans = sum(u.step.startswith("expand_query") for u in usage)
+        if (
+            run["run_id"] != run_id
+            or run["stop_reason"]
+            or run["cap"] != 4.94
+            or run["used"] > run["cap"]
+            or len(bills) != 90 + 72 + plans
+            or sum(b["role"] == "judge" for b in bills) != 72
+            or sum(b["role"] == "plan" for b in bills) != plans
+            or not isclose(
+                fsum(b["cost_usd"] for b in bills if b["role"] != "judge"),
+                fsum(u.cost_usd for u in usage),
+                rel_tol=0,
+                abs_tol=1e-12,
+            )
+        ):
+            raise ValueError("repair settlement mismatch")
+        gate.update(
+            run_id=run_id,
+            plans=plans,
+            used=run["used"],
+            repair_cost=fsum(b["cost_usd"] for b in bills),
+        )
+    save(folder / "dev-gate.json", gate)
+    print(json.dumps(gate), flush=True)
+    if not gate["passed"]:
+        return None
+    return runner.run_suite(factory, run_id, directory=ROOT / "reports", completed_dev=runs)
+
+
+def resume_after_dev(cap, *, repair=False):
     """Only resume before the first blind request, never replay a paid cell."""
     from math import fsum, isclose
     from .datasets.validate_dataset import load_dev
@@ -292,11 +398,21 @@ def resume_after_dev(cap):
     path = FULL / "ledger.sqlite"
     if not path.is_file():
         raise ValueError("no prior ledger")
+    pause = verify_pause(FULL) if repair else None
     with closing(Ledger(path)) as ledger, ledger.transaction() as db:
         run = db.execute("SELECT * FROM run").fetchone()
         if (
             not run
-            or run["resume_count"] != 0
+            or run["resume_count"] != int(repair)
+            or (
+                repair
+                and (
+                    run["cap"] != 4.94
+                    or run["run_id"] != pause["run_id"]
+                    or run["used"] != pause["used"]
+                    or db.execute("SELECT count(*) FROM charges").fetchone()[0] != pause["settled"]
+                )
+            )
             or run["cap"] != stage_cap(cap)
             or run["stop_reason"]
             or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
@@ -311,10 +427,13 @@ def resume_after_dev(cap):
             raise ValueError("not a settled pre-blind ledger")
         for split, pin in PINS.items():
             row = ledger.get(pin["repo_id"])
-            expected = "TASKS_READY" if split == "dev" else "PENDING"
+            expected = "TASKS_READY" if split == "dev" else ("CLONED" if repair else "PENDING")
             if (
                 row["commit_sha"] != pin["commit_sha"]
                 or row["checkpoint"] != expected
+                or row["status"] != expected
+                or row["max_cost_usd"] != run["cap"]
+                or row["cost_usd"] != (run["used"] if split == "dev" else 0)
                 or row["split"] != split
             ):
                 raise ValueError("unexpected repository checkpoint")
@@ -362,7 +481,10 @@ def resume_after_dev(cap):
             )
         ):
             raise ValueError("Dev checkpoint charges differ")
+        previous = {r[0] for r in db.execute("SELECT operation FROM charges")}
         db.execute("UPDATE run SET resume_count=resume_count+1")
+    if repair:
+        return repair_dev(Factory(FULL), items, run_id, runs, previous)
     return runner.run_suite(Factory(FULL), run_id, directory=ROOT / "reports", completed_dev=runs)
 
 
@@ -381,7 +503,10 @@ def main():
         "--max-cost-usd", type=stage_cap, help="Stage 3B budget in USD (0 < cap <= 5)"
     )
     parser.add_argument("--resume-after-dev", action="store_true")
+    parser.add_argument("--repair-dev", action="store_true")
     args = parser.parse_args()
+    if args.repair_dev and not args.resume_after_dev:
+        parser.error("repair requires the approved shutdown checkpoint")
     if args.resume_after_dev and not args.stage3b_approved:
         parser.error("resume requires approved Stage 3B")
     if args.stage3b_approved != (args.max_cost_usd is not None):
@@ -391,7 +516,7 @@ def main():
         # No credentials or transport required to prove a pre-dispatch denial.
         print(micro_breaker(FULL, None))
     elif args.resume_after_dev:
-        resume_after_dev(args.max_cost_usd)
+        resume_after_dev(args.max_cost_usd, repair=args.repair_dev)
     else:
         run_full(args.max_cost_usd)
 

@@ -783,3 +783,58 @@ def test_one_metered_plan_preserves_usage_on_invalid_json(tmp_path, valid_plan):
         assert sum(u.prompt_tokens for u in answer.usage) == 2000
         assert sum(u.step.startswith("expand_query") for u in answer.usage) == 1
         assert any("invalid_plan" in u.step for u in answer.usage) != valid_plan
+
+
+def test_pause_hash_and_one_shot_guard(cli, monkeypatch):
+    root = wiring.FULL
+    root.mkdir(parents=True)
+    ledger = root / "ledger.sqlite"
+    billing.start_ledger(ledger, 4.94)
+    path = root / "pause-checkpoint.json"
+    path.write_text(json.dumps(dict(sha256={"ledger.sqlite": sha256(ledger.read_bytes()).hexdigest()})))
+    with pytest.raises(ValueError, match="manifest"):
+        wiring.verify_pause(root)
+    monkeypatch.setattr(wiring, "PAUSE_SHA256", sha256(path.read_bytes()).hexdigest())
+    assert wiring.verify_pause(root)["sha256"]
+    with pytest.raises(ValueError, match="pre-blind"):
+        wiring.resume_after_dev(4.94, repair=True)
+    with closing(Ledger(ledger)) as db:
+        db.update(wiring.PINS["holdout"]["repo_id"], checkpoint="CLONED")
+    with pytest.raises(ValueError, match="asset"):
+        wiring.verify_pause(root)
+    wiring.runner.run_suite.assert_not_called()
+
+
+@pytest.mark.parametrize("score,c4,passes", [(0.6, 1, False), (0.8, 0.3, False), (0.8, 1, True)])
+def test_repaired_dev_gate_requires_gain_and_perfect_c4(score, c4, passes):
+    def evaluation(value, negative):
+        return wiring.runner.Evaluation(rows=[
+            wiring.runner.Observation(
+                sample_id=str(i), repeat=r, category="C4" if i < 3 else "C1",
+                cost_usd=0, latency_ms=0, sample_score=negative if i < 3 else value,
+            )
+            for i in range(15) for r in (1, 2, 3)
+        ])
+
+    runs = {"B0": evaluation(0.6, 1), "B1": evaluation(0.5, 1), "B2": evaluation(score, c4)}
+    assert wiring.dev_gate(runs)["passed"] is passes
+    runs["B2"].rows.pop()
+    with pytest.raises(ValueError):
+        wiring.dev_gate(runs)
+
+
+def test_resume_cloned_runtime_advances_only_after_ingestion(cli, monkeypatch):
+    folder = wiring.FULL
+    path = folder / "ledger.sqlite"
+    billing.start_ledger(path, 4.94)
+    rid = wiring.PINS["dev"]["repo_id"]
+    with closing(Ledger(path)) as ledger:
+        ledger.update(rid, checkpoint="CLONED")
+    monkeypatch.setattr(wiring, "prepare_tree", lambda *_: (folder, {}))
+    monkeypatch.setattr(wiring, "CachedMiniLM", lambda *_: NS(db=Mock()))
+    monkeypatch.setattr(wiring, "client", lambda: nullcontext(fake_provider([])))
+    monkeypatch.setattr(wiring, "graph_index", lambda *_: NS())
+    monkeypatch.setattr(wiring, "native", lambda *a, **k: nullcontext(NS()))
+    with wiring.runtime(folder, path, "dev"):
+        with closing(Ledger(path, readonly=True)) as ledger:
+            assert ledger.get(rid)["checkpoint"] == "TASKS_READY"
