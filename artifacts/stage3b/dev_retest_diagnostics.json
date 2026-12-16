@@ -1,0 +1,791 @@
+{
+  "scope": "Dev only",
+  "run_id": "golden-04de045fee854cc6b89fdffd3331ccfe",
+  "dev_gate": {
+    "mean": true,
+    "std": true,
+    "c4": true
+  },
+  "passed": true,
+  "metrics": {
+    "B0": {
+      "metrics": {
+        "mean": 0.6030555555555556,
+        "std": 0.016777409856157218,
+        "repeats": 3,
+        "pareto": {
+          "quality": 0.6030555555555556,
+          "cost_usd": 0.0023476462666666667,
+          "p95_latency_ms": 14684.690584002965
+        }
+      },
+      "by_category": {
+        "C1": {
+          "mean": 0.5979166666666667,
+          "routes": {
+            "FAST_SINGLE_HOP": 12
+          },
+          "recall": 0.75,
+          "abstentions": 3
+        },
+        "C2": {
+          "mean": 0.5769444444444444,
+          "routes": {
+            "FAST_SINGLE_HOP": 15
+          },
+          "recall": 0.6555555555555556,
+          "abstentions": 0
+        },
+        "C3": {
+          "mean": 0.5898148148148148,
+          "routes": {
+            "FAST_SINGLE_HOP": 9
+          },
+          "recall": 0.6388888888888888,
+          "abstentions": 0
+        },
+        "C4": {
+          "mean": 0.6666666666666666,
+          "routes": {
+            "FAST_SINGLE_HOP": 9
+          },
+          "recall": 0.0,
+          "abstentions": 6
+        }
+      },
+      "round_means": [
+        0.6186111111111111,
+        0.6052777777777778,
+        0.5852777777777778
+      ],
+      "answerable_mean": 0.5871527777777777,
+      "false_abstentions": 3,
+      "hard_hallucinations": 3,
+      "c4_false_answers": 3
+    },
+    "B1": {
+      "metrics": {
+        "mean": 0.4407380952380952,
+        "std": 0.012464176432059354,
+        "repeats": 3,
+        "paired": {
+          "against": "B0",
+          "win": 3,
+          "tie": 2,
+          "loss": 10
+        },
+        "pareto": {
+          "quality": 0.4407380952380952,
+          "cost_usd": 0.00018474573333333334,
+          "p95_latency_ms": 2914.7757080002066
+        }
+      },
+      "by_category": {
+        "C1": {
+          "mean": 0.3229166666666667,
+          "routes": {
+            "FAST_SINGLE_HOP": 12
+          },
+          "recall": 0.25,
+          "abstentions": 9
+        },
+        "C2": {
+          "mean": 0.29454761904761906,
+          "routes": {
+            "FAST_SINGLE_HOP": 15
+          },
+          "recall": 0.2,
+          "abstentions": 12
+        },
+        "C3": {
+          "mean": 0.2822222222222222,
+          "routes": {
+            "FAST_SINGLE_HOP": 9
+          },
+          "recall": 0.0,
+          "abstentions": 7
+        },
+        "C4": {
+          "mean": 1.0,
+          "routes": {
+            "FAST_SINGLE_HOP": 9
+          },
+          "recall": 0.0,
+          "abstentions": 9
+        }
+      },
+      "round_means": [
+        0.4527777777777778,
+        0.441547619047619,
+        0.4278888888888889
+      ],
+      "answerable_mean": 0.300922619047619,
+      "false_abstentions": 28,
+      "hard_hallucinations": 0,
+      "c4_false_answers": 0
+    },
+    "previous_B2": {
+      "metrics": {
+        "mean": 0.6295925925925926,
+        "std": 0.04137804978627226,
+        "repeats": 3,
+        "paired": {
+          "against": "B0",
+          "win": 6,
+          "tie": 2,
+          "loss": 7
+        },
+        "pareto": {
+          "quality": 0.6295925925925926,
+          "cost_usd": 0.0005102274666666667,
+          "p95_latency_ms": 3575.1791250004317
+        }
+      },
+      "by_category": {
+        "C1": {
+          "mean": 0.63125,
+          "routes": {
+            "DEEP_MULTI_HOP": 10,
+            "FAST_SINGLE_HOP": 2
+          },
+          "recall": 0.5,
+          "abstentions": 4
+        },
+        "C2": {
+          "mean": 0.34983333333333333,
+          "routes": {
+            "DEEP_MULTI_HOP": 4,
+            "FAST_SINGLE_HOP": 11
+          },
+          "recall": 0.23333333333333334,
+          "abstentions": 9
+        },
+        "C3": {
+          "mean": 0.7232407407407407,
+          "routes": {
+            "CONFLICT_AUDIT": 3,
+            "DEEP_MULTI_HOP": 6
+          },
+          "recall": 0.6666666666666666,
+          "abstentions": 2
+        },
+        "C4": {
+          "mean": 1.0,
+          "routes": {
+            "DEEP_MULTI_HOP": 9
+          },
+          "recall": 0.0,
+          "abstentions": 9
+        }
+      },
+      "round_means": [
+        0.6681666666666667,
+        0.6347222222222222,
+        0.5858888888888889
+      ],
+      "answerable_mean": 0.5369907407407407,
+      "false_abstentions": 15,
+      "hard_hallucinations": 0,
+      "c4_false_answers": 0
+    },
+    "B2": {
+      "metrics": {
+        "mean": 0.6085555555555556,
+        "std": 0.009576366227513275,
+        "repeats": 3,
+        "paired": {
+          "against": "B0",
+          "win": 7,
+          "tie": 2,
+          "loss": 6
+        },
+        "pareto": {
+          "quality": 0.6085555555555556,
+          "cost_usd": 0.0004165261333333333,
+          "p95_latency_ms": 3979.3887510004424
+        }
+      },
+      "by_category": {
+        "C1": {
+          "mean": 0.53125,
+          "routes": {
+            "FAST_SINGLE_HOP": 3,
+            "DEEP_MULTI_HOP": 9
+          },
+          "recall": 0.5,
+          "abstentions": 6
+        },
+        "C2": {
+          "mean": 0.45622222222222225,
+          "routes": {
+            "DEEP_MULTI_HOP": 9,
+            "FAST_SINGLE_HOP": 6
+          },
+          "recall": 0.31666666666666665,
+          "abstentions": 9
+        },
+        "C3": {
+          "mean": 0.5740740740740741,
+          "routes": {
+            "CONFLICT_AUDIT": 3,
+            "DEEP_MULTI_HOP": 6
+          },
+          "recall": 0.4444444444444444,
+          "abstentions": 3
+        },
+        "C4": {
+          "mean": 1.0,
+          "routes": {
+            "DEEP_MULTI_HOP": 9
+          },
+          "recall": 0.0,
+          "abstentions": 9
+        }
+      },
+      "round_means": [
+        0.6138888888888889,
+        0.5975,
+        0.6142777777777778
+      ],
+      "answerable_mean": 0.5106944444444445,
+      "false_abstentions": 18,
+      "hard_hallucinations": 0,
+      "c4_false_answers": 0
+    }
+  },
+  "ledger": {
+    "operations": {
+      "answer": 45,
+      "judge": 36,
+      "plan": 36
+    },
+    "usd": {
+      "answer": 0.017437626,
+      "judge": 0.024406041,
+      "plan": 0.00130605
+    },
+    "latency_ms": {
+      "answer": 80456.01612200151,
+      "judge": 78985.95346099956,
+      "plan": 41844.72362699853
+    },
+    "previous_usd": 0.294685671,
+    "cap": 4.94,
+    "total_at_dev_gate_usd": 0.337835388,
+    "remaining_at_dev_gate_usd": 4.602164612,
+    "settled_at_dev_gate": 649
+  },
+  "holdout_dispatches_at_dev_gate": 0,
+  "by_sample": {
+    "df-c1-001": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 1.0,
+      "delta_vs_previous": 0.0,
+      "B0_mean": 0.6166666666666667,
+      "delta_vs_B0": 0.3833333333333333,
+      "recall": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "grep": [
+        null,
+        null,
+        null
+      ],
+      "route": [
+        "FAST_SINGLE_HOP",
+        "FAST_SINGLE_HOP",
+        "FAST_SINGLE_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=1",
+        "verify decision=accepted invalid=1",
+        "verify decision=accepted invalid=1"
+      ]
+    },
+    "df-c1-002": {
+      "scores": [
+        0.15,
+        0.0375,
+        0.15
+      ],
+      "mean": 0.11249999999999999,
+      "std": 0.06495190528383289,
+      "variance_contribution": 0.4520748493925217,
+      "previous_B2_mean": 0.48333333333333334,
+      "delta_vs_previous": -0.37083333333333335,
+      "B0_mean": 0.75,
+      "delta_vs_B0": -0.6375,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "DeerMem",
+        "DeerMem",
+        "DeerMem"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=missing_citations invalid=0",
+        "verify decision=missing_citations invalid=0",
+        "verify decision=missing_citations invalid=0"
+      ]
+    },
+    "df-c1-003": {
+      "scores": [
+        0.0375,
+        0.0,
+        0.0
+      ],
+      "mean": 0.012499999999999999,
+      "std": 0.021650635094610966,
+      "variance_contribution": 0.07269545316864676,
+      "previous_B2_mean": 0.041666666666666664,
+      "delta_vs_previous": -0.029166666666666667,
+      "B0_mean": 0.275,
+      "delta_vs_B0": -0.2625,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "Todo",
+        "Todo",
+        "Todo"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=missing_citations invalid=0",
+        "verify decision=invalid_citation invalid=1",
+        "verify decision=invalid_citation invalid=1"
+      ]
+    },
+    "df-c1-004": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 1.0,
+      "delta_vs_previous": 0.0,
+      "B0_mean": 0.75,
+      "delta_vs_B0": 0.25,
+      "recall": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "grep": [
+        "compact",
+        "Model",
+        "compact"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0"
+      ]
+    },
+    "df-c2-001": {
+      "scores": [
+        0.4,
+        0.4,
+        0.3833333333333333
+      ],
+      "mean": 0.39444444444444443,
+      "std": 0.009622504486493792,
+      "variance_contribution": -0.034664961464678845,
+      "previous_B2_mean": 0.06999999999999999,
+      "delta_vs_previous": 0.3244444444444444,
+      "B0_mean": 0.575,
+      "delta_vs_B0": -0.18055555555555552,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "limit",
+        "limit",
+        "limit"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0"
+      ]
+    },
+    "df-c2-002": {
+      "scores": [
+        0.7375,
+        0.7375,
+        0.7375
+      ],
+      "mean": 0.7375,
+      "std": 0.0,
+      "variance_contribution": 4.480203202505492e-30,
+      "previous_B2_mean": 0.5383333333333333,
+      "delta_vs_previous": 0.19916666666666671,
+      "B0_mean": 0.575,
+      "delta_vs_B0": 0.1625000000000001,
+      "recall": [
+        0.25,
+        0.25,
+        0.25
+      ],
+      "grep": [
+        "snapshot",
+        "snapshot",
+        "snapshot"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0"
+      ]
+    },
+    "df-c2-003": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 0.9416666666666667,
+      "delta_vs_previous": 0.05833333333333335,
+      "B0_mean": 0.6166666666666667,
+      "delta_vs_B0": 0.3833333333333333,
+      "recall": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "grep": [
+        null,
+        null,
+        null
+      ],
+      "route": [
+        "FAST_SINGLE_HOP",
+        "FAST_SINGLE_HOP",
+        "FAST_SINGLE_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0"
+      ]
+    },
+    "df-c2-004": {
+      "scores": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "mean": 0.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 0.0625,
+      "delta_vs_previous": -0.0625,
+      "B0_mean": 0.575,
+      "delta_vs_B0": -0.575,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        null,
+        null,
+        null
+      ],
+      "route": [
+        "FAST_SINGLE_HOP",
+        "FAST_SINGLE_HOP",
+        "FAST_SINGLE_HOP"
+      ],
+      "decisions": [
+        "verify decision=missing_citations invalid=0",
+        "verify decision=missing_citations invalid=0",
+        "verify decision=missing_citations invalid=0"
+      ]
+    },
+    "df-c2-005": {
+      "scores": [
+        0.11666666666666665,
+        0.15416666666666665,
+        0.17666666666666664
+      ],
+      "mean": 0.14916666666666664,
+      "std": 0.030310889132455346,
+      "variance_contribution": -0.025897755191330456,
+      "previous_B2_mean": 0.13666666666666666,
+      "delta_vs_previous": 0.012499999999999983,
+      "B0_mean": 0.5430555555555555,
+      "delta_vs_B0": -0.39388888888888884,
+      "recall": [
+        0.3333333333333333,
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "grep": [
+        "allowed-tools",
+        "allowed-tools",
+        "allowed-tools"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=missing_citations invalid=0",
+        "verify decision=invalid_citation invalid=1",
+        "verify decision=invalid_citation invalid=1"
+      ]
+    },
+    "df-c3-001": {
+      "scores": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "mean": 0.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 0.3088888888888889,
+      "delta_vs_previous": -0.3088888888888889,
+      "B0_mean": 0.4722222222222222,
+      "delta_vs_B0": -0.4722222222222222,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "Window",
+        "Window",
+        "Window"
+      ],
+      "route": [
+        "CONFLICT_AUDIT",
+        "CONFLICT_AUDIT",
+        "CONFLICT_AUDIT"
+      ],
+      "decisions": [
+        "verify decision=missing_conflict_side invalid=1",
+        "verify decision=missing_citations invalid=0",
+        "verify decision=invalid_citation invalid=1"
+      ]
+    },
+    "df-c3-002": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 0.9774999999999999,
+      "delta_vs_previous": 0.022500000000000075,
+      "B0_mean": 0.6486111111111111,
+      "delta_vs_B0": 0.35138888888888886,
+      "recall": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "grep": [
+        "model_name",
+        "model_name",
+        "model_name"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0"
+      ]
+    },
+    "df-c3-003": {
+      "scores": [
+        0.7666666666666666,
+        0.6333333333333333,
+        0.7666666666666666
+      ],
+      "mean": 0.7222222222222222,
+      "std": 0.07698003589195009,
+      "variance_contribution": 0.5357924140948405,
+      "previous_B2_mean": 0.8833333333333333,
+      "delta_vs_previous": -0.1611111111111111,
+      "B0_mean": 0.6486111111111111,
+      "delta_vs_B0": 0.07361111111111107,
+      "recall": [
+        0.3333333333333333,
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "grep": [
+        "allowed-tools",
+        "allowed-tools",
+        "allowed-tools"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0",
+        "verify decision=accepted invalid=0"
+      ]
+    },
+    "df-c4-001": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 1.0,
+      "delta_vs_previous": 0.0,
+      "B0_mean": 1.0,
+      "delta_vs_B0": 0.0,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "RedisMemoryQueueBackend",
+        "RedisMemoryQueueBackend",
+        "RedisMemoryQueueBackend"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "abstain:insufficient_evidence",
+        "abstain:insufficient_evidence",
+        "abstain:insufficient_evidence"
+      ]
+    },
+    "df-c4-002": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 1.0,
+      "delta_vs_previous": 0.0,
+      "B0_mean": 1.0,
+      "delta_vs_B0": 0.0,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "subagent_runtime.snapshot_max_turns",
+        "subagent_runtime.snapshot_max_turns",
+        "subagent_runtime.snapshot_max_turns"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "abstain:insufficient_evidence",
+        "abstain:insufficient_evidence",
+        "abstain:insufficient_evidence"
+      ]
+    },
+    "df-c4-003": {
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mean": 1.0,
+      "std": 0.0,
+      "variance_contribution": 0.0,
+      "previous_B2_mean": 1.0,
+      "delta_vs_previous": 0.0,
+      "B0_mean": 0.0,
+      "delta_vs_B0": 1.0,
+      "recall": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grep": [
+        "title.regenerate_every_n_turns",
+        "title.regenerate_every_n_turns",
+        "title.regenerate_every_n_turns"
+      ],
+      "route": [
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP",
+        "DEEP_MULTI_HOP"
+      ],
+      "decisions": [
+        "abstain:insufficient_evidence",
+        "abstain:insufficient_evidence",
+        "abstain:insufficient_evidence"
+      ]
+    }
+  }
+}

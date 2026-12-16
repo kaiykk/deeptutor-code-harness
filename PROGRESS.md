@@ -2,6 +2,10 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3B_BLIND_RUN_IN_PROGRESS · LOCALLY_VERIFIED**。Dev B2 45 格已完结，0.608556 ± 0.009576 对 B0 0.603056 ± 0.016777，7 胜 2 平 6 负。C4 9/9，零硬幻觉和误答。三项通过，优势未超过两倍标准差。[诊断与费用](docs/STAGE3B_BENCHMARK_REPORT.md)、[核账汇总](artifacts/stage3b/dev_retest_diagnostics.json)和[45 格审计记录](artifacts/stage3b/dev_retest_b2_audit.jsonl)均已生成。至 Dev 门控累计 649 笔、0.337835388 USD，已消耗一次性重测机会。原 runner 正通过隔离子进程续接盲测入库。空态与预览 Playwright 3/3 通过，临时端口已关闭。等待盲测门控，未生成正式报表，禁止重复派发。
+
+## 选项 1 过程记录
+
 **2026-12-16 · codex · STAGE_3B_B2_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3b-full-benchmark-codex` 按选项 1 续接。已只读核验原账本完整、532 笔全结、累计 0.294685671 USD、盲测零预留。下一步修复 `code_harness/router/retrieval.py` 并离线复核一次性恢复入口。仅重测 Dev B2 45 格，均分、标准差与 C4 全过才进入原盲锁流程，预算上限 4.94 USD。
 
 **2026-12-16 · codex · LOCALLY_VERIFIED**。完成 `249563f` 的深搜增量融合、L3 选词和置信度修复。新增 `eval_suite/wiring.py` 的一次性 B2 重测与前置标准差检查。账本副本离线验证 225 格，复原 B0、B1、上轮 B2，全数与历史门控一致，二次恢复被拒绝。非盲锁用例 222 通过、4 排除，Ruff 在 code_harness、eval_suite、tests、adapters 通过。下一步按 [入口说明](eval_suite/USAGE.md) 使用原账本重测并核账。
