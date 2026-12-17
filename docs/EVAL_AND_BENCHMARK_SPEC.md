@@ -137,7 +137,7 @@ ELSE:
 <a id="experiment-card"></a>
 ## 6. 面试实验卡
 
-**CodeTutor Harness · Agent 算法 / RAG / Harness & Eval**　2026-12-16 · Phase 1A · [Stage 3B 实测报告](STAGE3B_BENCHMARK_REPORT.md) · `LOCALLY_VERIFIED`
+**CodeTutor Harness · Agent 算法 / RAG / Harness & Eval**　2026-12-16 · Phase 1A · [Stage 3B 实测报告](STAGE3B_BENCHMARK_REPORT.md) · `INDEPENDENTLY_VERIFIED`（Gate 3 已签字合入 `main`）
 
 在 2 仓 30 道独立真实来源题上，Code-GraphRAG 与路由组合 B2 相对原生 DeepTutor B0 的 Holdout 均分增加 **0.249180**，10 胜、0 平、5 负。C4 拒答贡献 +0.155556，其余 12 题贡献 +0.093624。Dev 仅增加 0.005500，且可答题均分下降。三次策略提案均未晋升，尚无自进化带来净收益的证据。
 
