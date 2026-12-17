@@ -5437,6 +5437,7 @@
   "{{count}} files_one": "{{count}} 个文件",
   "{{count}} files_other": "{{count}} 个文件",
   "Task Board": "任务看板",
+  "Eval & Trace Lab": "评测与轨迹实验室",
   "kanban.intro": "让任务从想法逐步走向完成。",
   "kanban.working": "项进行中",
   "kanban.todo": "待办",

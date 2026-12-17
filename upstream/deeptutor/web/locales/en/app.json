@@ -5437,6 +5437,7 @@
   "{{count}} files_one": "{{count}} file",
   "{{count}} files_other": "{{count}} files",
   "Task Board": "Task Board",
+  "Eval & Trace Lab": "Eval & Trace Lab",
   "kanban.intro": "Keep work moving from idea to done.",
   "kanban.working": "in progress",
   "kanban.todo": "To do",

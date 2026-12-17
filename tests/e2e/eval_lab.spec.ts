@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   existsSync,
   mkdirSync,
@@ -70,8 +70,21 @@ const hasReports = [
   "traces.jsonl",
 ].some((name) => existsSync(reportPath(name)));
 const directory = hasReports ? ".cache/s3p5/preview" : ".cache/s3p5/empty";
+const realScreenshots = "artifacts/stage3p5_ui";
 const api = "/api/code-harness/eval-lab/";
 const banner = "契约预览 · 仅展示契约样例，非真实评测数据";
+
+function setLanguage(page: Page, language: "zh" | "en") {
+  return page.addInitScript((lang) => {
+    localStorage.setItem("deeptutor-language", lang);
+    localStorage.setItem("deeptutor-response-language", lang);
+  }, language);
+}
+
+async function expectNoPromo(page: Page) {
+  await expect(page.getByRole("region", { name: /ModelGo/i })).toHaveCount(0);
+  await expect(page.locator('a[href*="modelgo.ai"]')).toHaveCount(0);
+}
 
 test("The workspace route contains no fixture imports or sample IDs", () => {
   const route = resolve(
@@ -86,6 +99,139 @@ test("The workspace route contains no fixture imports or sample IDs", () => {
     }
   }
 });
+
+test("No ModelGo promo on the lab, task board or calendar", async ({
+  page,
+}) => {
+  await setLanguage(page, "zh");
+  for (const [path, name, screenshot] of [
+    ["/eval-lab", "评测与轨迹实验室", ""],
+    ["/kanban", "任务看板", "06_kanban.png"],
+    ["/calendar", "日历", "07_calendar.png"],
+  ]) {
+    await page.goto(path);
+    await expect(page).toHaveURL((url) => url.pathname === path);
+    // Opening the live feature menu exercises the hydrated shell, not just SSR.
+    const crumb = page
+      .getByRole("main")
+      .getByRole("button", { name, exact: true });
+    await crumb.click();
+    await expect(
+      page.getByRole("menuitem", { name, exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await crumb.click();
+    await expect(crumb).toHaveAttribute("aria-expanded", "false");
+    if (path === "/kanban")
+      await expect(page.getByLabel("按日期筛选")).toBeVisible();
+    if (path === "/calendar")
+      await expect(
+        page.getByRole("tablist", { name: "日历视图" }),
+      ).toBeVisible();
+    await expectNoPromo(page);
+    if (hasReports && screenshot) {
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: resolve(root, realScreenshots, screenshot),
+        animations: "disabled",
+      });
+    }
+  }
+});
+
+test("English navigation and the feature menu share the lab title", async ({
+  page,
+}) => {
+  await setLanguage(page, "en");
+  await page.goto("/chat");
+  const name = "Eval & Trace Lab";
+  await page.getByRole("link", { name, exact: true }).click();
+  await expect(page).toHaveTitle(name);
+  await page.getByRole("button", { name, exact: true }).click();
+  await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "总览与帕累托" })).toBeVisible();
+});
+
+test("Mode switches survive idle time, one 502 and a connection reset without flashing errors", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const loaded = async (preview: boolean) => {
+    await expect(button(preview ? "契约预览" : "真实数据")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByText(banner)).toHaveCount(preview ? 1 : 0);
+    if (preview || hasReports) {
+      await expect(page.getByRole("table")).toContainText("自进化");
+      await expect(button("全部仓库")).toBeEnabled();
+    } else {
+      await expect(page.getByText("PENDING_RUN")).toBeVisible();
+    }
+    await expect(page.getByText(/FIXTURE_MAPLE · 开发集/)).toHaveCount(
+      preview ? 1 : 0,
+    );
+  };
+  await page.goto("/eval-lab");
+  await loaded(false);
+  // Record even transient alerts that a final-state assertion could miss.
+  await page.evaluate(() => {
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (/报告加载失败|重新加载仓库/.test(node.textContent ?? "")) {
+            document.body.dataset.reportFailure = "seen";
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  // Exceed the previous 5 s upstream timeout before the first unmocked switch.
+  await page.waitForTimeout(5500);
+  await button("契约预览").click();
+  await loaded(true);
+  await button("真实数据").click();
+  await loaded(false);
+
+  let summaries = 0;
+  let batches = 0;
+  await page.route("**/eval-lab/summary?mode=preview*", (route) =>
+    ++summaries === 1 ? route.fulfill({ status: 502 }) : route.continue(),
+  );
+  await page.route("**/eval-lab/batch?mode=preview*", (route) =>
+    ++batches === 1 ? route.abort("connectionreset") : route.continue(),
+  );
+  await button("契约预览").click();
+  await loaded(true);
+  expect([summaries, batches]).toEqual([2, 2]);
+  await button("真实数据").click();
+  await loaded(false);
+  await expect(page.locator("body")).not.toHaveAttribute(
+    "data-report-failure",
+    "seen",
+  );
+});
+
+for (const [status, attempts] of [
+  [422, 1],
+  [500, 2],
+  [503, 2],
+  [504, 2],
+]) {
+  test(`HTTP ${status} fails after ${attempts} request(s)`, async ({
+    page,
+  }) => {
+    let count = 0;
+    await page.route("**/eval-lab/summary?*", (route) => {
+      count++;
+      return route.fulfill({ status });
+    });
+    await page.goto("/eval-lab?mode=preview");
+    await expect(page.getByText("报告加载失败")).toBeVisible();
+    expect(count).toBe(attempts);
+    await expect(page.getByText(banner)).toBeVisible();
+  });
+}
 
 test("Gate 1 · workspace navigation, HTTP isolation and all four lab views", async ({
   page,
@@ -163,9 +309,10 @@ test("Gate 1 · workspace navigation, HTTP isolation and all four lab views", as
     screenshots.push(file);
   };
   mkdirSync(resolve(root, directory), { recursive: true });
+  await setLanguage(page, "zh");
   await page.goto("/chat");
   urls.push(page.url());
-  const promo = page.getByRole("region", { name: /ModelGo/ });
+  await expectNoPromo(page);
   await click(
     page.getByRole("link", { name: "评测与轨迹实验室", exact: true }),
     "Chat sidebar → 评测与轨迹实验室",
@@ -177,13 +324,13 @@ test("Gate 1 · workspace navigation, HTTP isolation and all four lab views", as
   await expectReal("总览与帕累托");
   await expect(mark).toHaveCount(0);
   await expect(panel).not.toContainText("FIXTURE_");
-  await expect(promo).toHaveCount(0);
+  await expectNoPromo(page);
   await capture(hasReports ? "01_real_overview" : "01_real_pending");
   await click(button(hasReports ? "契约预览" : "查看契约预览"), "查看契约预览");
   await expect(page).toHaveURL(/mode=preview/);
   urls.push(page.url());
   await expect(mark).toBeVisible();
-  await expect(promo).toHaveCount(0);
+  await expectNoPromo(page);
   await expect(page.getByLabel("评测配置")).toHaveCount(0);
   await expect(page.getByRole("table")).toContainText("自进化");
   await click(button("盲测集"), "盲测集");
@@ -410,7 +557,7 @@ if (hasReports) {
       expect(record.is_contract_preview).toBe(false);
       expect(record.run_id).toBe(summary.run_id);
     }
-    const dir = "artifacts/stage3p5_ui";
+    const dir = realScreenshots;
     const screenshots: string[] = [];
     const requests: {
       name: string;
@@ -451,10 +598,7 @@ if (hasReports) {
     const capture = async (name: string) => {
       await expect(button("真实数据")).toHaveAttribute("aria-pressed", "true");
       await expect(button("真实数据")).toBeInViewport();
-      await expect(page.locator('a[href*="modelgo.ai"]')).toHaveCount(0);
-      await expect(page.getByRole("region", { name: /ModelGo/i })).toHaveCount(
-        0,
-      );
+      await expectNoPromo(page);
       await expect(
         page.getByText("模型：DeepSeek API (deepseek-flash)"),
       ).toBeVisible();
@@ -474,11 +618,7 @@ if (hasReports) {
     };
     mkdirSync(resolve(root, dir), { recursive: true });
     expect(page.viewportSize()).toEqual({ width: 1440, height: 900 });
-    // Use the workspace's existing simplified Chinese preference in this fresh context.
-    await page.addInitScript(() => {
-      localStorage.setItem("deeptutor-language", "zh");
-      localStorage.setItem("deeptutor-response-language", "zh");
-    });
+    await setLanguage(page, "zh");
     const initial = await page.goto("/eval-lab");
     const url = initial!.url();
     expect(new URL(url).search).toBe("");
@@ -486,8 +626,7 @@ if (hasReports) {
     await expect(page.locator("body")).not.toContainText("Eval & Trace Lab");
     expect(new URL(page.url()).searchParams.has("mode")).toBe(false);
     await expect(panel.getByRole("table")).toContainText("自进化");
-    const promo = page.getByRole("region", { name: /ModelGo/ });
-    await expect(promo).toHaveCount(0);
+    await expectNoPromo(page);
     for (const split of ["dev", "holdout"]) {
       if (split === "holdout") await button("盲测集").click();
       const g = summary.groups.find(

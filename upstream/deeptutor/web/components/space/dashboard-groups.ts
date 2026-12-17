@@ -158,7 +158,7 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         key: "eval_lab",
         href: "/eval-lab",
         icon: FlaskConical,
-        title: { zh: "Eval & Trace Lab", en: "Eval & Trace Lab" },
+        title: { zh: "评测与轨迹实验室", en: "Eval & Trace Lab" },
         blurb: {
           zh: "比较评测结果，检查调用链与引用证据。",
           en: "Compare benchmark runs and inspect traces and citations.",

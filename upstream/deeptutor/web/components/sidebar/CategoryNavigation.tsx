@@ -238,7 +238,7 @@ export function CategoryBody({
               { href: '/calendar', label: 'Calendar', icon: CalendarDays },
               { href: '/kanban', label: 'Task Board', icon: Columns3 },
               { href: '/co-writer', label: 'Co-Writer', icon: PenLine },
-              { href: '/eval-lab', label: '评测与轨迹实验室', icon: FlaskConical },
+              { href: '/eval-lab', label: 'Eval & Trace Lab', icon: FlaskConical },
             ]
               .filter(item => navVisibleUnderPolicy(item.href, nav.allowedSurfaces))
               .map(item => (

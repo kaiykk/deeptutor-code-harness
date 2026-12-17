@@ -2,6 +2,15 @@
 
 ## 当前状态
 
+**2026-12-17 · codex · STAGE_3P5_WEB_FIX_READY_FOR_REVIEW · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 完成 Web 修复。未调用在线 DeepSeek，未改动上游后端与 `reports/`，未读取盲锁题，未推送。无执行阻塞，下一步由协调者独立复验。
+
+- [AppShell](upstream/deeptutor/web/components/layout/AppShell.tsx) 移除唯一赞助卡挂载点和动态导入。`isEvalLab` 仅用于避免重复页眉。复核 `b2f0385` 后，侧栏按上游中英文词库翻译，资源导航修正中文标题，[评测页](upstream/deeptutor/web/app/%28workspace%29/eval-lab/page.tsx) 直接使用原生面包屑，删除重复的数据集标签映射。保留四视图中文、原始证据和模型及索引徽章。
+- [启动脚本](scripts/dev_web.py) 为 Uvicorn 设置 75 秒保活。同一连接间隔 6 秒两次均返回 200。[报告请求](upstream/deeptutor/web/app/%28workspace%29/eval-lab/reports.tsx) 对网络故障与 500、502、503、504 退避 150 毫秒后仅重试一次。取消、422、来源不符及无效 JSON 不重试。
+- [Playwright](tests/e2e/eval_lab.spec.ts) 生产构建下真实报告 13/13、隔离空目录 12/12。空闲 5.5 秒后切换正常，单次 502 和连接重置自动恢复，未闪现错误。评测台、任务看板、日历、聊天、设置均未出现赞助卡。[截图](artifacts/stage3p5_ui/) 中 01–05 重拍后字节一致，新增 [看板](artifacts/stage3p5_ui/06_kanban.png) 和 [日历](artifacts/stage3p5_ui/07_calendar.png)。18751、18752 已关闭。
+- [启动参数单测](tests/test_dev_web.py) 覆盖开发与生产启动。非盲锁 Python 测试 268 项通过，4 项按 Step A 清单排除。禁推送期间，发布测试仅在临时仓校验推送参数并用本地拉取模拟写入，未验证实际推送。`npx tsc --noEmit`、`npm run build`、`npm run i18n:parity`、`ruff check code_harness eval_suite tests adapters scripts/dev_web.py`、Git 空白检查及排除锁定 JSONL 的历史与工作树隐私扫描均通过。
+
+## Step B 交付记录
+
 **2026-12-16 · codex · STAGE_3P5_READY_FOR_REVIEW · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 已完成 Step B。运行 `golden-a55d7e0b5854462bb966e9716f42fbe8`，两仓 30 题，B0–B3 各三遍，三轮候选均走物理盲锁。待协调者独立复验，未合并、未推送。
 
 - `b30d19d` [专用入口](eval_suite/wiring.py) · `d189a1e` [四份真实报表](reports/)和[核账记录](artifacts/stage3p5/pilot_verification.json) · `4ff18d6` [五张 1440×900 中文截图及浏览器记录](artifacts/stage3p5_ui/) · [实验卡](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card) · [两轮对照、门控与失例](docs/STAGE3B_BENCHMARK_REPORT.md)。

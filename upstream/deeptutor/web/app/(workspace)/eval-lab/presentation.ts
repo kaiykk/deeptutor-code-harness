@@ -20,8 +20,6 @@ export function stage(id: string) {
 
 const labels: Record<string, string> = {
   ALL: '全部',
-  Dev: '开发集',
-  Holdout: '盲测集',
   dev: '开发集',
   holdout: '盲测集',
   FAST_SINGLE_HOP: '单跳直达',

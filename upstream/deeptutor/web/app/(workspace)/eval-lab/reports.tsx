@@ -24,6 +24,20 @@ interface Reports {
 
 type Result<T> = { url: string; value: T | PendingRun | null } | { url: string; error: true }
 
+// Retry the GET once. Provenance and JSON checks stay outside the retry boundary.
+async function fetchReport(url: string, signal: AbortSignal) {
+  const request = () => apiFetch(url, { cache: 'no-store', signal })
+  try {
+    const response = await request()
+    if (![500, 502, 503, 504].includes(response.status)) return response
+  } catch (error) {
+    if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+  }
+  await new Promise(resolve => setTimeout(resolve, 150))
+  signal.throwIfAborted()
+  return request()
+}
+
 export function useReport<K extends keyof Reports>(
   name: K,
   mode: Mode,
@@ -37,7 +51,7 @@ export function useReport<K extends keyof Reports>(
   useEffect(() => {
     const controller = new AbortController()
     async function read() {
-      const response = await apiFetch(url, { cache: 'no-store', signal: controller.signal })
+      const response = await fetchReport(url, controller.signal)
       const preview = mode === 'preview'
       if (
         !response.ok ||

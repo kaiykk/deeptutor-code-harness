@@ -46,7 +46,7 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
         {states.map(([name, Icon, tone]) => (
           <button
             className={s.card}
-            key={labelOf(name)}
+            key={name}
             aria-pressed={status === name}
             onClick={() => update(status === name ? '' : name)}
           >

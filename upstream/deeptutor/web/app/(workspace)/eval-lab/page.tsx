@@ -106,7 +106,8 @@ function Workspace({
   setTab: (tab: string) => void
 }) {
   const feature = useShelfFeature('/eval-lab')
-  const title = '评测与轨迹实验室'
+  const title = feature?.page.label ?? '评测与轨迹实验室'
+  const tabTitle = tabs.find(t => t[0] === tab)?.[2]
   const batch = useReport('batch', mode)
   const repos = batch.value && 'repos' in batch.value ? batch.value.repos : []
   const [repo, choose] = useState('')
@@ -136,19 +137,7 @@ function Workspace({
         </div>
       )}
       <div className={s.labHeader}>
-        {feature ? (
-          <FeatureCrumb
-            page={{ ...feature.page, label: title }}
-            section={{
-              ...feature.section,
-              pages: feature.section.pages.map(p =>
-                p.href === feature.page.href ? { ...p, label: title } : p
-              ),
-            }}
-          />
-        ) : (
-          <strong>{title}</strong>
-        )}
+        {feature ? <FeatureCrumb {...feature} /> : <strong>{title}</strong>}
         <div className={s.runtime}>
           {mode === 'real' && batch.value && 'repos' in batch.value && (
             <div className={s.backend} aria-label="评测配置">
@@ -169,7 +158,7 @@ function Workspace({
         </div>
       </div>
       <div className={s.nav}>
-        <div role="tablist" aria-label="评测与轨迹实验室">
+        <div role="tablist" aria-label={title}>
           {tabs.map(([label, Icon, title]) => (
             <button
               key={label}
@@ -183,15 +172,10 @@ function Workspace({
           ))}
         </div>
       </div>
-      <div
-        className={s.scroll}
-        ref={content}
-        role="tabpanel"
-        aria-label={tabs.find(t => t[0] === tab)?.[2]}
-      >
+      <div className={s.scroll} ref={content} role="tabpanel" aria-label={tabTitle}>
         <div className={s.inner}>
           <div className={s.title}>
-            <h1>{tabs.find(t => t[0] === tab)?.[2]}</h1>
+            <h1>{tabTitle}</h1>
             {tab === 'Evolution' ? (
               <span className={s.muted}>全部仓库 · 运行历史</span>
             ) : batch.error && tab !== 'Batch' ? (

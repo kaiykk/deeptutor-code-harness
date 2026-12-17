@@ -207,11 +207,11 @@ export default function Overview({
   preview,
   initialSplit,
 }: ViewProps & { initialSplit?: Slice['split'] }) {
-  const [split, setSplit] = useState(initialSplit === 'holdout' ? 'Holdout' : 'Dev')
+  const [split, setSplit] = useState<string>(initialSplit ?? 'dev')
   const [category, setCategory] = useState('ALL')
   const summary = useReport('summary', mode, {
     repo_id: repo,
-    split: split.toLowerCase(),
+    split,
     category,
   })
   return (
@@ -219,7 +219,7 @@ export default function Overview({
       {!(summary.value && 'status' in summary.value) && (
         <div className={s.filters}>
           <span>数据集</span>
-          <Segments label="数据集" items={['Dev', 'Holdout']} value={split} onChange={setSplit} />
+          <Segments label="数据集" items={['dev', 'holdout']} value={split} onChange={setSplit} />
           <span>题型</span>
           <Segments
             label="题型"
