@@ -2,10 +2,10 @@
 
 ## 当前状态
 
-**2026-12-17 · agy · ARCHIVED_FROZEN · INDEPENDENTLY_VERIFIED**。本仓（`kaiykk/deeptutor-code-harness`）已完成 **Stage 0 → Stage 3.5** 全流程交付与封版收尾（`README.md`、`AGENTS.md`、`PROGRESS.md` 均已对齐最终实测事实，全量 **272/272** 单测通过、全历史隐私扫描 0 命中、本地 `18702` 预览服务已关闭），**正式封存归档，不再在本仓开启新开发任务**。
+**2026-12-17 · agy · ARCHIVED_FROZEN · INDEPENDENTLY_VERIFIED**。本仓（`kaiykk/deeptutor-code-harness`）已完成 **Stage 0 → Stage 3.5** 全流程交付与学习仓封版收尾（重构高 Star 风格简洁 `README.md`、对齐 `AGENTS.md` / `PROGRESS.md`、全量 **272/272** 单测通过、全历史隐私扫描 0 命中、本地 9 个旧 worktree 清理并将不可再生实验证据 + MiniLM 权重打成零密钥精简包），**正式收官归档，不再在本仓开启新开发任务**。
 
-- **封存与可见性红线**：本仓 Git 历史包含盲测文件 `eval_suite/datasets/phase1a_holdout.jsonl`，**永久保持 Private**，严禁直接切为 Public。
-- **最终里程碑实测（Stage 3.5）**：Dev B2 `0.7056 ± 0.0160`（对 B0 `+0.1360`，`8W/2T/5L`）；盲锁 Holdout B2 `0.6560 ± 0.0106`（对 B0 `+0.2210`，`10W/1T/4L`，多跳 C2 `5/5`、冲突 C3 `3/3`、拒答 C4 `3/3`）；1,881 笔全结 `$1.9224 / $3.50 USD`；3 轮自进化均诚实拦截（`REJECTED_GUARDRAIL: 3`、`PROMOTED: 0`）。
+- **开源学习与复现定位（用户已确认）**：作为已封版的学习与实验复现仓库，全量公开 30 题真实题库与最终报表供他人参考复现（后续新基准项目不再复用这 15 道 Holdout 题）；线上仓与离线归档包均严格 **零 DeepSeek API 密钥 / 零 `.env`**。
+- **最终里程碑实测（Stage 3.5）**：Dev B2 `0.7056 ± 0.0160`（对 B0 `+0.1360`，`8W/2T/5L`）；Holdout B2 `0.6560 ± 0.0106`（对 B0 `+0.2210`，`10W/1T/4L`，多跳 C2 `5/5`、冲突 C3 `3/3`、拒答 C4 `3/3`）；1,881 笔全结 `$1.9224 / $3.50 USD`；3 轮自进化均诚实拦截（`REJECTED_GUARDRAIL: 3`、`PROMOTED: 0`）。
 - **可供新项目复用的已验证核心模块**：`code_harness/graph/`（Tree-sitter 多语言图构建 + BM25/选择性向量）、`code_harness/verifier/`（固定 commit 行级引用校验）、`code_harness/router/tools.py`（有界源码检索原语）。
 - **下一步**：本仓无待办事项；后续独立的本地代码理解与交互导览工具将在全新独立仓库中立项开发，与本仓完全隔离。
 

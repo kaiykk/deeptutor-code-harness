@@ -4,7 +4,7 @@
 
 ## 1. 项目定位与当前状态
 - **项目名称**：CodeTutor Harness（基于 `HKUDS/DeepTutor` 魔改的纯 Web 多仓库 Code-GraphRAG 与自进化评测工作台）
-- **当前阶段**：`ARCHIVED_FROZEN (2026-12-17 · Stage 3.5 Independently Verified · 272/272 Tests Green · Private Baseline Milestone)`（本项目已完成 Stage 0–3.5 全链路验收并封存归档，不再在本仓继续开发新功能；严禁直接将本私有仓设为 Public，因其 Git 历史含 `eval_suite/datasets/phase1a_holdout.jsonl`。后续独立开源代码导览项目须另建干净新仓库，按需复用本仓 `code_harness/graph/`、`code_harness/verifier/` 与 `code_harness/router/tools.py`。）
+- **当前阶段**：`ARCHIVED_FROZEN (2026-12-17 · Stage 3.5 Independently Verified · 272/272 Tests Green · Public Learning & Reproducibility Milestone)`（本项目已完成 Stage 0–3.5 全链路验收并作为开源学习与复现仓库收尾封版，30 题题库与评测报表全量公开供复现，零在线密钥；后续独立本地代码导览工具另建干净新仓库，按需复用本仓 `code_harness/graph/`、`code_harness/verifier/` 与 `code_harness/router/tools.py`。）
 - **核心规范文档**：
   - [docs/PRD.md](./docs/PRD.md)
   - [docs/EVAL_AND_BENCHMARK_SPEC.md](./docs/EVAL_AND_BENCHMARK_SPEC.md)
