@@ -4,13 +4,13 @@
 
 **基于 [HKUDS/DeepTutor v1.7.7](https://github.com/HKUDS/DeepTutor/tree/1961fbe95a16f03c9e0b79834c4b9344454e42a0) 的多仓库 Code-GraphRAG 与防幻觉评测实战学习仓**
 
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](#快速本地复查)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](#快速开始)
 [![Next.js](https://img.shields.io/badge/Web-Next.js%20%2B%20FastAPI-000000?logo=nextdotjs&logoColor=white)](#架构与演进路线)
-[![Tests](https://img.shields.io/badge/Tests-272%20Passed-2ea44f)](#快速本地复查)
+[![Tests](https://img.shields.io/badge/Tests-272%20Passed-2ea44f)](#快速开始)
 [![Holdout Gain](https://img.shields.io/badge/Holdout%20B2%20vs%20B0-%2B0.2210%20(10W%2F1T%2F4L)-6f42c1)](#双仓-30-题实测对照)
 [![Cost Reduction](https://img.shields.io/badge/Cost-6.4%C3%97%20Lower-0969da)](#vs-原版-deeptutor-核心改进)
 
-[核心对比](#vs-原版-deeptutor-核心改进) · [实测数据](#双仓-30-题实测对照) · [架构与学习路径](#架构与演进路线) · [快速复查](#快速本地复查) · [实验报告](docs/STAGE3B_BENCHMARK_REPORT.md)
+[核心对比](#vs-原版-deeptutor-核心改进) · [实测数据](#双仓-30-题实测对照) · [架构与学习路径](#架构与演进路线) · [快速开始](#快速开始) · [实验报告](docs/STAGE3B_BENCHMARK_REPORT.md)
 
 </div>
 
@@ -81,21 +81,34 @@ flowchart LR
 
 ---
 
-## 快速本地复查
+## 快速开始
 
-查看已落盘真实报告与运行测试套件均无需配置模型密钥（如需重跑在线实验，参考 [`.env.example`](.env.example) 在本地配置 `.env`，切勿提交）：
+> 浏览已落盘评测报告与运行离线测试无需配置任何 API Key；如需复跑在线实验，复制 [`.env.example`](.env.example) 为 `.env` 并填入自己的模型配置即可。
+
+### 1. 启动本地评测看板
+
+需本地安装 `uv`、Python 3.12 与 Node.js（依赖锁文件已针对 macOS arm64 验证）：
 
 ```bash
-uv venv --python 3.12 .cache/s1/unified
-uv pip install -p .cache/s1/unified/bin/python -r artifacts/stage0/unified-py312-macos.txt
-(cd upstream/deeptutor/web && npm ci --no-audit --no-fund && npm run build)
-.cache/s1/unified/bin/python scripts/dev_web.py --production
+# 创建虚拟环境并安装依赖
+uv venv --python 3.12 .venv
+uv pip install -p .venv/bin/python -r artifacts/stage0/unified-py312-macos.txt
+
+# 构建前端并启动 /eval-lab 看板
+(cd upstream/deeptutor/web && npm ci && npm run build)
+.venv/bin/python scripts/dev_web.py --production
 ```
 
-打开 [http://127.0.0.1:18702/eval-lab](http://127.0.0.1:18702/eval-lab) 浏览 4 个中文评测视图，或运行 `.cache/s1/unified/bin/python -m pytest tests/ eval_suite/tests/test_judges.py` 复验全量 272 项测试。
+启动后访问 [http://127.0.0.1:18702/eval-lab](http://127.0.0.1:18702/eval-lab) 查看 4 个中文评测视图。
+
+### 2. 运行测试套件
+
+```bash
+.venv/bin/python -m pytest tests/ eval_suite/tests/test_judges.py
+```
 
 ---
 
-## 上游声明与许可
+## 致谢与许可
 
-Web 工作区与基础服务基于 [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor)（[Apache License 2.0](upstream/deeptutor/LICENSE)），保留完整署名与[第三方声明](upstream/deeptutor/THIRD_PARTY_NOTICES.md)；集成边界见 [`docs/INTEGRATION_MAP.md`](docs/INTEGRATION_MAP.md)。
+Web 工作区与基础服务基于 [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor)（[Apache License 2.0](upstream/deeptutor/LICENSE)），完整保留上游署名与[第三方声明](upstream/deeptutor/THIRD_PARTY_NOTICES.md)，集成边界详见 [`docs/INTEGRATION_MAP.md`](docs/INTEGRATION_MAP.md)。
