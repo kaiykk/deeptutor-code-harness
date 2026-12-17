@@ -1,0 +1,71 @@
+{
+  "run_id": "golden-04de045fee854cc6b89fdffd3331ccfe",
+  "stage": "initial blind B2",
+  "outcome": "no_valid_aggregate",
+  "parent_error": "blind evaluation failed or timed out",
+  "blind_std": null,
+  "blind_mean": null,
+  "blind_std_exceeded": null,
+  "proposals": 0,
+  "published_reports": 0,
+  "started_at": "2026-12-16T14:31:52+00:00",
+  "stopped_at": "2026-12-16T16:43:27+00:00",
+  "elapsed_s": 7895,
+  "dev_gate_after_s": 226,
+  "repos": {
+    "dev": {
+      "checkpoint": "TASKS_READY",
+      "cost_usd": 0.337835388,
+      "elapsed_ms": 2820952.476834,
+      "charges": {
+        "answer": {
+          "settled": 352,
+          "cost_usd": 0.173634009,
+          "request_ms": 756817.7
+        },
+        "judge": {
+          "settled": 216,
+          "cost_usd": 0.161246979,
+          "request_ms": 502152.994
+        },
+        "plan": {
+          "settled": 81,
+          "cost_usd": 0.0029544,
+          "request_ms": 78268.869
+        }
+      }
+    },
+    "holdout": {
+      "checkpoint": "TASKS_READY",
+      "cost_usd": 0.051473262,
+      "elapsed_ms": 7654505.343375,
+      "charges": {
+        "answer": {
+          "settled": 45,
+          "cost_usd": 0.021802824,
+          "request_ms": 79331.764
+        },
+        "judge": {
+          "settled": 36,
+          "cost_usd": 0.028135188,
+          "request_ms": 83133.168
+        },
+        "plan": {
+          "settled": 45,
+          "cost_usd": 0.00153525,
+          "request_ms": 44851.109
+        }
+      }
+    }
+  },
+  "ledger": {
+    "cap_usd": 4.94,
+    "used_usd": 0.38930865,
+    "remaining_usd": 4.55069135,
+    "settled": 775,
+    "pending": 0,
+    "integrity_check": "ok",
+    "resume_count": 3,
+    "stop_reason": null
+  }
+}

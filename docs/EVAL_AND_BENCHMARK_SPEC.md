@@ -134,22 +134,37 @@ ELSE:
 
 ---
 
-## 6. 空白《面试实验卡》（实跑前回填禁止，保持 `PENDING_RUN`）
+<a id="experiment-card"></a>
+## 6. 面试实验卡
 
-| 字段 | 实测结果（实跑前保持 `PENDING_RUN`） |
+**CodeTutor Harness · Agent 算法 / RAG / Harness & Eval**　2026-12-16 · Phase 1A · [Stage 3B 实测报告](STAGE3B_BENCHMARK_REPORT.md) · `LOCALLY_VERIFIED`
+
+在 2 仓 30 道独立真实来源题上，Code-GraphRAG 与路由组合 B2 相对原生 DeepTutor B0 的 Holdout 均分增加 **0.249180**，10 胜、0 平、5 负。C4 拒答贡献 +0.155556，其余 12 题贡献 +0.093624。Dev 仅增加 0.005500，且可答题均分下降。三次策略提案均未晋升，尚无自进化带来净收益的证据。
+
+| 项目 | 实测条件 |
 |---|---|
-| 项目名称 | CodeTutor Harness（基于 `HKUDS/DeepTutor`） |
-| 目标岗位 | Agent 算法 / RAG / Harness & Eval |
-| Phase 1A 首轮 2 仓 & Commit SHA | `bytedance/deer-flow@PENDING` (Dev) / `deepseek-ai/deepseek-harness@PENDING` (Holdout) |
-| Phase 1A 评测集规模 | 30 题独立真实源（Dev 15 / 跨语言盲锁 Holdout 15，C1–C4 四类，3 次重复测方差） |
-| v1 统一模型与 Embedding 口径 | `DeepSeek API` + 本地开源 `BAAI/bge-m3`（同模型同 Embedding 控变量） |
-| B0 原版 DeepTutor Baseline | `PENDING_RUN`（需列 `mean ± std` 与题数分布） |
-| B1 Hybrid + Fast Baseline | `PENDING_RUN`（需列 `mean ± std` 与题数分布） |
-| B2 Code-GraphRAG + 检索路由 | `PENDING_RUN`（需列 `mean ± std` + 对 B0 的 Win/Tie/Loss 题数） |
-| B3 3 轮自进化后（Holdout 净收益） | `PENDING_RUN`（需列 `mean ± std` + 对 B2 的 Win/Tie/Loss 题数） |
-| 首轮单仓 / 单题实测真实成本 | `PENDING_RUN` |
-| v2 B4 智能分流（DeepSeek API + Codex CLI）对比收益 | `PENDING_RUN`（v2 迭代） |
-| 扩仓规模实测（第 3 仓 / 20→50→200 仓） | `PENDING_RUN` |
-| 被门控拦截的过拟合 Proposal 数 | `PENDING_RUN` |
-| 3 个典型 Failure Case 复盘链接 | `PENDING_RUN` |
-| 可复现入口 & JSONL Trace 路径 | `PENDING_RUN` |
+| Dev | `bytedance/deer-flow@ae80d6ad734a62b16a060129d7a9ad635390a698` |
+| Holdout | `deepseek-ai/deepseek-harness@5cbf6b8d614020bb10f4c1343b0f26c61a40767f`，隔离执行，仅取聚合 |
+| 样本 | 每仓 15 题，C1 / C2 / C3 / C4 分别为 4 / 5 / 3 / 3，每档三遍 |
+| 模型 | DeepSeek API `deepseek-flash`，thinking 关闭，temperature 0、top_p 1、seed 42 |
+| Embedding | [ADR-003 §7](adr/ADR-003-llm-local-embedding-and-eval-compat.md) 统一采用本地 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`，384 维量化 ONNX |
+
+**[最终对照](../reports/summary.json)**　B0 为原生基线，B1 为混合检索，B2 加入图检索、路由和证据门，B3 为三轮判决后保留策略的独立复测。均值与样本标准差按三次整轮均分计算。Win / Tie / Loss 按每题三遍平均分配对，绝对差不超过 1e-12 计平。
+
+| 档位 | 对照 | Dev 均值 ± 标准差 | Dev 胜 / 平 / 负 | Holdout 均值 ± 标准差 | Holdout 胜 / 平 / 负 |
+|---|---|---:|---:|---:|---:|
+| B0 | 基线 | 0.603056 ± 0.016777 | 基线 | 0.333177 ± 0.045195 † | 基线 |
+| B1 | B0 | 0.440738 ± 0.012464 | 3 / 2 / 10 | 0.460333 ± 0.008002 | 10 / 0 / 5 |
+| B2 | B0 | 0.608556 ± 0.009576 | 7 / 2 / 6 | 0.582357 ± 0.003978 | 10 / 0 / 5 |
+| B3 | B2 | 0.614802 ± 0.026436 | 5 / 7 / 3 | 0.569496 ± 0.037895 † | 5 / 5 / 5 |
+
+**方差披露**　[ADR-002 §5](adr/ADR-002-eval-independence-and-small-sample-gating.md) 的 `pilot_variance_warning=true`。† 标出最终 Holdout B0、B3 的 `std > 0.03`。盲测 B2 初始锚点为 0.577672 ± 0.013845，三轮候选 Holdout 分别为 0.615862 ± 0.033786、0.577028 ± 0.032490、0.579251 ± 0.045629，均告警。B3 沿用 B2，Dev 分差 +0.006246、Holdout 分差 −0.012861，均小于对应 B3 标准差。仅作首轮观察，Phase 1B 再独立扩标至 40–60 题。
+
+| 项目 | 结果与证据 |
+|---|---|
+| [三轮判决](../reports/evolution.json) | PROMOTED 0，REJECTED_OVERFIT **0**，REJECTED_GUARDRAIL **3**。三轮 Dev 增益均低于 +0.04，盲测平均执行成本比均超过 1.15。七项条件保持原值。 |
+| [全程摊销](../reports/batch.json) | Dev 0.486799359 USD，Holdout 0.488019681 USD。均摊 **0.487409520 USD/仓**、**0.032493968 USD/独立题**，含诊断、三遍重复、评审、早先停止和进化费用。 |
+| [预算与耗时](../artifacts/stage3b/pilot_verification.json) | 原账本共 2,244 笔全结，0.974819040 / 4.94 USD。本次续跑新增 0.585510390 USD，耗时 51 分 15 秒。 |
+| 真实 Dev 失例 | [DeerMem 错误拒答](STAGE3B_BENCHMARK_REPORT.md#deermem) · [摘要模型路由过度](STAGE3B_BENCHMARK_REPORT.md#routing) · [父对话快照证据缺失](STAGE3B_BENCHMARK_REPORT.md#snapshot) |
+| 复核 | `golden-04de045fee854cc6b89fdffd3331ccfe` · [执行与离线复核入口](../eval_suite/USAGE.md) · [315 条 Dev Trace](../reports/traces.jsonl) · [浏览器验收](../artifacts/stage3_ui/browser_verification.json)。一次性 `--resume-pilot` 已使用，不得重放。 |
+| 后续范围 | B4 智能分流、第 3 仓及 20 / 50 / 200 仓扩跑均为 `PENDING_RUN`。 |

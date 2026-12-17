@@ -11,7 +11,7 @@ from .taxonomy import attribute
 class HarnessPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     version: int = Field(default=0, ge=0)
-    fast_min_confidence: float = Field(default=0.65, ge=0, le=1)
+    fast_min_confidence: float = Field(default=0.70, ge=0, le=1)
     prefer_exact_symbol: bool = False
     graph_hops: int = Field(default=1, ge=1, le=2)
     sop: tuple[str, ...] = ()

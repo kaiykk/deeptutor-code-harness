@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from jsonschema import Draft202012Validator
 
 from code_harness.contracts import (
+    BatchSummary,
     Citation,
     EvalSummary,
     EvolutionHistory,
@@ -21,7 +22,7 @@ from code_harness.contracts import (
 )
 from .datasets.validate_dataset import Evidence, ROOT, load_dev
 from .evolution.blind_lock import _isolated, evaluate_holdout_blind, require_blind, require_dev
-from .evolution.gate import gate_candidate
+from .evolution.gate import check_std, gate_candidate
 from .evolution.proposer import HarnessPolicy, propose
 from .evolution.taxonomy import DevEvidence, classify
 from .scoring import REPEATS, Observation, aggregate, sample_means, sample_score
@@ -70,6 +71,7 @@ class Runtime:
     judge: Callable[..., Judgment]
     sampling: Sampling = Sampling()
     tagger: Callable | None = None
+    checkpoint: Callable | None = None
 
 
 @dataclass
@@ -167,6 +169,8 @@ def evaluate(runtime, items, baseline, policy, run_id="blind", phase="final"):
                 if classify(evidence):
                     trace.passed = False
                 result.dev.append(evidence)
+                if runtime.checkpoint:
+                    runtime.checkpoint(evidence, result.rows[-1])
     return result
 
 
@@ -185,10 +189,22 @@ def slices(item, matrix):
     return groups
 
 
-def _evolve(runtime, factory, items, initial, run_id):
+def _record_metric(factory, phase, split, name, metric, enforce_std_cap):
+    if split == "holdout" and phase != "final":
+        value, std = metric.holdout_composite_mean, metric.holdout_composite_std
+    else:
+        value, std = metric.mean, metric.std
+    # B1 is descriptive only under ADR-002. Preserve the strict core checks.
+    warning = check_std(std, enforce_std_cap=enforce_std_cap) if name != "B1" else std > 0.03
+    if hasattr(factory, "checkpoint_metric"):
+        factory.checkpoint_metric(phase, split, name, value, std, warning)
+
+
+def _evolve(runtime, factory, items, initial, run_id, *, enforce_std_cap: bool = True):
     policy = HarnessPolicy()
     active = initial
-    before = evaluate_holdout_blind(factory, "B2", policy)
+    before = evaluate_holdout_blind(factory, "B2", policy, enforce_std_cap=enforce_std_cap)
+    _record_metric(factory, "anchor", "holdout", "B2", before, enforce_std_cap)
     rounds, proposals, cases, traces = [], [], {}, []
     tried = []
     alternatives = {}
@@ -197,16 +213,21 @@ def _evolve(runtime, factory, items, initial, run_id):
         action = candidate.policy.sop[-1]
         tried.append(action)
         trial = evaluate(runtime, items, "B3", candidate.policy, run_id, f"trial{number}")
-        if aggregate(trial.rows).std > 0.03:
-            raise RuntimeError("ADR-002 requires a larger pilot before evolution")
+        trial_metric = aggregate(trial.rows)
+        _record_metric(factory, f"trial{number}", "dev", "B3", trial_metric, enforce_std_cap)
         traces.extend(e.trace for e in trial.dev)
         current, proposed = sample_means(active.rows), sample_means(trial.rows)
-        record, after = gate_candidate(factory, candidate, current, proposed, before)
+        record, after = gate_candidate(
+            factory, candidate, current, proposed, before, enforce_std_cap=enforce_std_cap
+        )
+        _record_metric(factory, f"trial{number}", "holdout", "B3", after, enforce_std_cap)
+        if hasattr(factory, "checkpoint_gate"):
+            factory.checkpoint_gate(record, before, after)
         proposals.append(record)
         rounds.append(
             Round(
                 round=number,
-                dev_mean=aggregate(trial.rows).mean,
+                dev_mean=trial_metric.mean,
                 holdout_mean=after.holdout_composite_mean,
                 failures=failures,
             )
@@ -240,33 +261,50 @@ def _evolve(runtime, factory, items, initial, run_id):
     return policy, history, traces
 
 
-def run_suite(factory, run_id: str, directory=Path("reports")):
+def run_suite(
+    factory, run_id: str, directory=Path("reports"), *, completed_dev=None, enforce_std_cap: bool = True
+):
     """factory(split) must create a fresh context-managed Runtime in each process."""
     items = load_dev()
     policies = {name: HarnessPolicy() for name in ("B0", "B1", "B2")}
     with factory("dev") as runtime:
-        runs = {k: evaluate(runtime, items, k, v, run_id) for k, v in policies.items()}
-        if any(aggregate(runs[name].rows).std > 0.03 for name in ("B0", "B2")):
-            raise RuntimeError("ADR-002 requires a larger pilot before evolution")
-        policies["B3"], history, traces = _evolve(runtime, factory, items, runs["B2"], run_id)
+        runs = completed_dev
+        if runs is None:
+            runs = {k: evaluate(runtime, items, k, v, run_id) for k, v in policies.items()}
+        for name in ("B0", "B1", "B2"):
+            _record_metric(factory, "final", "dev", name, aggregate(runs[name].rows), enforce_std_cap)
+        policies["B3"], history, traces = _evolve(
+            runtime, factory, items, runs["B2"], run_id, enforce_std_cap=enforce_std_cap
+        )
         runs["B3"] = evaluate(runtime, items, "B3", policies["B3"], run_id)
+        _record_metric(factory, "final", "dev", "B3", aggregate(runs["B3"].rows), enforce_std_cap)
     traces.extend(e.trace for run in runs.values() for e in run.dev)
     groups = slices(items[0], {k: v.rows for k, v in runs.items()})
     groups.extend(_isolated("summary", factory, None, policies, timeout=28800))
     for group in groups:
-        if group.category == "ALL" and max(group.B0.std, group.B2.std, group.B3.std) > 0.03:
-            raise RuntimeError("ADR-002 requires a larger pilot before evolution")
+        if group.category == "ALL" and group.split == "holdout":
+            for name in policies:
+                _record_metric(factory, "final", "holdout", name, getattr(group, name), enforce_std_cap)
     summary = EvalSummary(**REAL, run_id=run_id, groups=groups)
-    write_reports(directory, summary, traces, history)
+    batch = factory.finish_batch() if hasattr(factory, "finish_batch") else None
+    write_reports(directory, summary, traces, history, batch)
     return summary, history
 
 
 def write_reports(
-    directory: Path, summary: EvalSummary, traces: list[TraceRecord], history: EvolutionHistory
+    directory: Path,
+    summary: EvalSummary,
+    traces: list[TraceRecord],
+    history: EvolutionHistory,
+    batch: BatchSummary | None = None,
 ):
     """Validate the whole generation before replacing any file."""
     validator = Draft202012Validator(json.loads((ROOT / "contracts/schemas.json").read_text()))
-    for obj in (summary, *traces, history):
+    outputs = {"traces.jsonl": traces, "evolution.json": [history]}
+    if batch is not None:
+        outputs["batch.json"] = [batch]
+    outputs["summary.json"] = [summary]
+    for obj in (item for records in outputs.values() for item in records):
         data = obj.model_dump()
         type(obj).model_validate(data)
         validator.validate(data)
@@ -280,11 +318,7 @@ def write_reports(
         raise ValueError("missing Dev failure traces")
     directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=directory) as tmp:
-        for name, records in (
-            ("traces.jsonl", traces),
-            ("evolution.json", [history]),
-            ("summary.json", [summary]),
-        ):
+        for name, records in outputs.items():
             (Path(tmp) / name).write_text("".join(r.model_dump_json() + "\n" for r in records))
-        for name in ("traces.jsonl", "evolution.json", "summary.json"):
+        for name in outputs:
             (Path(tmp) / name).replace(directory / name)

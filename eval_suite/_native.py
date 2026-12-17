@@ -20,10 +20,14 @@ def single_turn(result):
     # DeepTutor removes the invokes, but only recognizes the older tool_calls
     # envelope. Preserve all user-visible prose, including incomplete answers.
     envelope = re.compile(r"</?[^>]*DSML[^>]*?\bcalls\s*>", re.IGNORECASE)
+    # A tool-only turn is an observable failure, never a successful abstention.
+    text = envelope.sub("", result.text).strip()
+    visible = envelope.sub("", result.visible_text).strip()
+    missing = "[Blocked tool call with no answer]"
     return replace(
         result,
-        text=envelope.sub("", result.text).strip(),
-        visible_text=envelope.sub("", result.visible_text).strip(),
+        text=text or visible or missing,
+        visible_text=visible or text or missing,
         tool_calls=[],
     )
 
