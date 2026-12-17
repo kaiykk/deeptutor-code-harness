@@ -36,6 +36,9 @@ def policy_for(policy):
         version=f"v{policy.version}",
         min_confidence=policy.fast_min_confidence,
         max_hops=policy.graph_hops,
+        evidence_threshold=policy.evidence_threshold,
+        deep_k=policy.deep_k,
+        max_tool_steps=policy.max_tool_steps,
         prefer_exact_symbol=policy.prefer_exact_symbol,
         sop_hints=" ".join((defaults.sop_hints, *policy.sop)),
     )

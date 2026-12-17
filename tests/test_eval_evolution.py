@@ -539,3 +539,64 @@ def test_pilot_reuses_dev_and_records_each_aggregate(tmp_path, monkeypatch):
     for path in files:
         metric = json.loads(path.read_text())
         assert metric["pilot_variance_warning"] == (metric["split"] == "holdout")
+
+
+@pytest.mark.parametrize("base,limit", [(0, 0.0003), (0.00023, 0.00053), (0.002, 0.0023), (0.1, 0.115)])
+def test_cost_cushion_exact_decimal_boundaries(base, limit):
+    before = metrics(avg_cost_usd=base)
+    assert decide(CURRENT, CANDIDATE, before, metrics(avg_cost_usd=limit)) == "PROMOTED"
+    above = metrics(avg_cost_usd=limit + 1e-9)
+    assert decide(CURRENT, CANDIDATE, before, above) == "REJECTED_GUARDRAIL"
+    slow = metrics(avg_cost_usd=limit, p95_latency_ms=115.001)
+    assert decide(CURRENT, CANDIDATE, before, slow) == "REJECTED_GUARDRAIL"
+
+
+def test_structured_policy_defaults_bounds_and_wiring():
+    from eval_suite.wiring import policy_for
+
+    policy = HarnessPolicy()
+    assert (policy.graph_hops, policy.evidence_threshold, policy.deep_k, policy.max_tool_steps) == (
+        2,
+        0.45,
+        12,
+        3,
+    )
+    assert policy_for(policy).max_hops == 2
+    for field, low, high in (
+        ("graph_hops", 1, 3),
+        ("evidence_threshold", 0.30, 0.70),
+        ("deep_k", 8, 20),
+        ("max_tool_steps", 1, 5),
+    ):
+        for v in (low, high):
+            value = HarnessPolicy(**{field: v})
+            assert HarnessPolicy.model_validate_json(value.model_dump_json()) == value
+            assert getattr(policy_for(value), "max_hops" if field == "graph_hops" else field) == v
+        for v in (low - 1, high + 1):
+            with pytest.raises(ValueError):
+                HarnessPolicy(**{field: v})
+
+
+def test_dev_failures_change_live_retrieval_parameters():
+    from eval_suite.wiring import policy_for
+
+    for signal, expected in [
+        (evidence(4, route_type="FAST_SINGLE_HOP"), dict(min_confidence=0.75, max_tool_steps=4)),
+        (
+            evidence(0, route_type="DEEP_MULTI_HOP"),
+            dict(min_confidence=0.65, prefer_exact_symbol=True),
+        ),
+        (evidence(4), dict(max_hops=3, deep_k=16)),
+        (replace(evidence(), abstained=True), dict(evidence_threshold=0.40, max_tool_steps=4)),
+    ]:
+        current = HarnessPolicy()
+        for round_number in range(1, 4):
+            candidate, _, _ = propose(current, [signal], round_number)
+            live = policy_for(candidate.policy)
+            assert candidate.policy.sop[-1] in live.sop_hints
+            assert json.loads(candidate.config_diff)["after"] == candidate.policy.model_dump(
+                mode="json"
+            )
+            if round_number == 1:
+                assert {k: getattr(live, k) for k in expected} == expected
+            current = candidate.policy

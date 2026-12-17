@@ -67,10 +67,12 @@ def decide(
     )
     if gain > 0 and regressed:
         return "REJECTED_OVERFIT"
+    cost = _decimal(before.avg_cost_usd)
+    cost_limit = max(cost * Decimal("1.15"), cost + Decimal("0.0003"))
     if (
         gain < Decimal(".04")
         or drops > 1
-        or _decimal(after.avg_cost_usd) > _decimal(before.avg_cost_usd) * Decimal("1.15")
+        or _decimal(after.avg_cost_usd) > cost_limit
         or _decimal(after.p95_latency_ms) > _decimal(before.p95_latency_ms) * Decimal("1.15")
     ):
         return "REJECTED_GUARDRAIL"
