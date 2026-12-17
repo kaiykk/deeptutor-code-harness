@@ -2,7 +2,13 @@
 
 ## 当前状态
 
-**2026-12-17 · codex · STAGE_3P5_WEB_FIX_READY_FOR_REVIEW · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 完成 Web 修复。未调用在线 DeepSeek，未改动上游后端与 `reports/`，未读取盲锁题，未推送。无执行阻塞，下一步由协调者独立复验。
+**2026-12-17 · agy & codex · STAGE_3P5_MERGED_TO_PRIVATE_MAIN · INDEPENDENTLY_VERIFIED**。Stage 3.5（7 项全栈根治 + 30 题全量复跑 + 中文 `/eval-lab` + 全站移除 `ModelGo` 广告 + Uvicorn 75s Keep-Alive 与单次瞬时重试 + 翻译代码精简）已合入私有 `main`（全量 **272/272** 单测通过、全历史隐私扫描 0 命中）并自动推送至私有远端 `kaiykk/deeptutor-code-harness`；本地 `18702` 预览服务已关闭。
+
+- **公开仓发布硬红线（用户已确认）**：当前私有仓的 Git 历史包含受限盲测文件 `eval_suite/datasets/phase1a_holdout.jsonl`，**严禁直接将当前私有仓切换为 Public**！未来公开发布到 `kaiykk` 时，必须保留当前私有仓作为评测真源，并通过**允许清单导出脚本生成无私有历史、零盲测明文的全新干净公开仓库**。
+- **Stage 3.5 实测成果**：Dev B2 `0.7056 ± 0.0160`（对 B0 `+0.1360`，`8W/2T/5L`）；盲锁 Holdout B2 `0.6560 ± 0.0106`（对 B0 `+0.2210`，`10W/1T/4L`，多跳 C2 `5/5`、冲突 C3 `3/3`、拒答 C4 `3/3`）；1,881 笔全结 `$1.9224 / $3.50 USD`。
+- **下一步**：通过用户 Chrome（`web-access` CDP）深度调研 X 与 AI-native 组织高质量工程博客中的 Coding Graph / Codebase Intelligence 主流标杆，再锁定 1–2 个对标仓库与最终交付清单。
+
+### Stage 3.5 Web 修复归档（2026-12-17 · codex · ab4c4f8）
 
 - [AppShell](upstream/deeptutor/web/components/layout/AppShell.tsx) 移除唯一赞助卡挂载点和动态导入。`isEvalLab` 仅用于避免重复页眉。复核 `b2f0385` 后，侧栏按上游中英文词库翻译，资源导航修正中文标题，[评测页](upstream/deeptutor/web/app/%28workspace%29/eval-lab/page.tsx) 直接使用原生面包屑，删除重复的数据集标签映射。保留四视图中文、原始证据和模型及索引徽章。
 - [启动脚本](scripts/dev_web.py) 为 Uvicorn 设置 75 秒保活。同一连接间隔 6 秒两次均返回 200。[报告请求](upstream/deeptutor/web/app/%28workspace%29/eval-lab/reports.tsx) 对网络故障与 500、502、503、504 退避 150 毫秒后仅重试一次。取消、422、来源不符及无效 JSON 不重试。

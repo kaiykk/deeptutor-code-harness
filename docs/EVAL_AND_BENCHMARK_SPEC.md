@@ -137,7 +137,7 @@ ELSE:
 <a id="experiment-card"></a>
 ## 6. 面试实验卡
 
-**CodeTutor Harness · 代码检索、路由与自进化评测**　2026-12-16 · Phase 1A · Stage 3.5 · `LOCALLY_VERIFIED` · [完整对照报告](STAGE3B_BENCHMARK_REPORT.md)
+**CodeTutor Harness · 代码检索、路由与自进化评测**　2026-12-16 · Phase 1A · Stage 3.5 · `INDEPENDENTLY_VERIFIED`（已合入私有 `main`） · [完整对照报告](STAGE3B_BENCHMARK_REPORT.md)
 
 本轮在两个固定版本的代码仓库上，用 30 道真实来源题比较原生 DeepTutor、混合检索、代码图检索和自进化。修复后，代码图检索 B2 在盲测仓达到 **0.655963 ± 0.010624**，比同轮 B0 高 **0.221040**，10 胜 1 平 4 负。可答题贡献 +0.132151，拒答题贡献 +0.088889。开发仓 B2 对 B0 高 0.136028，8 胜 2 平 5 负。三轮策略都未晋升，目前能展示检索组合的实测结果和门控如何拦截提案，尚无自进化带来净收益的证据。
 
