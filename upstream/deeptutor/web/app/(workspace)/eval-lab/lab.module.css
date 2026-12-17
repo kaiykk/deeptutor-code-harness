@@ -85,6 +85,7 @@
 .nav,
 .nav [role='tablist'],
 .nav button,
+.runtime button,
 .primary,
 .button,
 .filters,
@@ -127,6 +128,19 @@
 .title,
 .between {
   justify-content: space-between;
+}
+.labHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 30px;
+  background: var(--paper);
+}
+.labHeader :global(.dt-crumb) {
+  font-size: 15px;
+  font-weight: 600;
 }
 .nav {
   background: var(--paper);
@@ -291,18 +305,18 @@
   background: var(--paper);
   color: var(--accent);
 }
-.nav .segments button {
+.runtime .segments button {
   font-size: 11px;
   font-weight: 630;
   letter-spacing: 0.02em;
   gap: 5px;
   padding: 6px 11px;
 }
-.nav .segments button:last-child[aria-pressed='true'] {
+.runtime .segments button:last-child[aria-pressed='true'] {
   background: #fff0cb;
   color: #884700;
 }
-.nav .segments button:first-child[aria-pressed='true'] {
+.runtime .segments button:first-child[aria-pressed='true'] {
   color: var(--green);
 }
 .card,
@@ -603,7 +617,7 @@
   border-top: 1px solid var(--rule);
 }
 .traceList {
-  max-height: max(400px, calc(100vh - 363px));
+  max-height: max(400px, calc(100vh - 346px));
   overflow: auto;
 }
 .traceList button {
@@ -713,6 +727,8 @@
   background: var(--tint);
 }
 .citation pre {
+  max-height: 215px;
+  overflow: auto;
   background: #21243a;
   border-radius: 6px;
   color: #e6e9ff;
@@ -951,6 +967,12 @@
 .pagination button {
   padding: 6px;
 }
+@container (min-width:1011px) {
+  .traces .inspector {
+    max-height: max(400px, calc(100dvh - 291px));
+    overflow: auto;
+  }
+}
 @container (max-width:1010px) {
   .inner {
     padding: 18px;
@@ -1024,6 +1046,9 @@
   }
 }
 @media (max-width: 1080px) {
+  .labHeader {
+    padding: 4px 14px;
+  }
   .nav {
     padding: 0 14px 8px;
     gap: 6px;
@@ -1043,4 +1068,68 @@
   .banner {
     font-size: 10px;
   }
+}
+
+.runtime,
+.backend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.runtime {
+  padding-block: 4px;
+}
+.backend {
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 550;
+}
+.backend span {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+.backend span + span {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 8%, var(--paper));
+}
+.nav [role='tab'] {
+  white-space: nowrap;
+}
+.traces .heading {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.traces h2 {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.graphNote {
+  font-size: 12px;
+  padding: 0 16px 12px;
+  line-height: 1.65;
+  color: var(--quiet);
+}
+.traceList code {
+  font-size: 11.5px;
+  gap: 5px;
+}
+.traceId {
+  flex: 1;
+  color: var(--quiet);
+}
+.detail .between {
+  align-items: flex-start;
+}
+.diff details {
+  margin-top: 8px;
+  color: var(--quiet);
+}
+.diff summary {
+  cursor: pointer;
+}
+.bars button > span {
+  min-width: 0;
 }

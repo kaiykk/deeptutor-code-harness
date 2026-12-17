@@ -13,7 +13,10 @@ class HarnessPolicy(BaseModel):
     version: int = Field(default=0, ge=0)
     fast_min_confidence: float = Field(default=0.70, ge=0, le=1)
     prefer_exact_symbol: bool = False
-    graph_hops: int = Field(default=1, ge=1, le=2)
+    graph_hops: int = Field(default=2, ge=1, le=3)
+    evidence_threshold: float = Field(default=0.45, ge=0.30, le=0.70)
+    deep_k: int = Field(default=12, ge=8, le=20)
+    max_tool_steps: int = Field(default=3, ge=1, le=5)
     sop: tuple[str, ...] = ()
 
 
@@ -84,10 +87,16 @@ def propose(current: HarnessPolicy, dev, round_number: int, tagger=None, *, trie
     edits = {"sop": (*current.sop, action)}
     if code == "ROUTER_UNDER_TRIGGER":
         edits["fast_min_confidence"] = min(1.0, round(current.fast_min_confidence + 0.05, 2))
-    if code == "ROUTER_OVER_TRIGGER":
+    elif code == "ROUTER_OVER_TRIGGER":
         edits["prefer_exact_symbol"] = True
-    if code == "GRAPH_HOP_MISSING":
-        edits["graph_hops"] = 2
+        edits["fast_min_confidence"] = max(0.0, round(current.fast_min_confidence - 0.05, 2))
+    elif code == "GRAPH_HOP_MISSING":
+        edits["graph_hops"] = min(3, current.graph_hops + 1)
+        edits["deep_k"] = min(20, current.deep_k + 4)
+    elif code == "FALSE_ABSTENTION_OR_OVERCONFIDENCE":
+        edits["evidence_threshold"] = max(0.30, round(current.evidence_threshold - 0.05, 2))
+    if code in {"ROUTER_UNDER_TRIGGER", "FALSE_ABSTENTION_OR_OVERCONFIDENCE"}:
+        edits["max_tool_steps"] = min(5, current.max_tool_steps + 1)
     policy = HarnessPolicy(**(current.model_dump() | edits | {"version": current.version + 1}))
     diff = json.dumps(
         {"cause": code, "before": current.model_dump(), "after": policy.model_dump()}, sort_keys=True

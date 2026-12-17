@@ -2,6 +2,42 @@
 
 ## 当前状态
 
+**2026-12-17 · codex · STAGE_3P5_WEB_FIX_READY_FOR_REVIEW · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 完成 Web 修复。未调用在线 DeepSeek，未改动上游后端与 `reports/`，未读取盲锁题，未推送。无执行阻塞，下一步由协调者独立复验。
+
+- [AppShell](upstream/deeptutor/web/components/layout/AppShell.tsx) 移除唯一赞助卡挂载点和动态导入。`isEvalLab` 仅用于避免重复页眉。复核 `b2f0385` 后，侧栏按上游中英文词库翻译，资源导航修正中文标题，[评测页](upstream/deeptutor/web/app/%28workspace%29/eval-lab/page.tsx) 直接使用原生面包屑，删除重复的数据集标签映射。保留四视图中文、原始证据和模型及索引徽章。
+- [启动脚本](scripts/dev_web.py) 为 Uvicorn 设置 75 秒保活。同一连接间隔 6 秒两次均返回 200。[报告请求](upstream/deeptutor/web/app/%28workspace%29/eval-lab/reports.tsx) 对网络故障与 500、502、503、504 退避 150 毫秒后仅重试一次。取消、422、来源不符及无效 JSON 不重试。
+- [Playwright](tests/e2e/eval_lab.spec.ts) 生产构建下真实报告 13/13、隔离空目录 12/12。空闲 5.5 秒后切换正常，单次 502 和连接重置自动恢复，未闪现错误。评测台、任务看板、日历、聊天、设置均未出现赞助卡。[截图](artifacts/stage3p5_ui/) 中 01–05 重拍后字节一致，新增 [看板](artifacts/stage3p5_ui/06_kanban.png) 和 [日历](artifacts/stage3p5_ui/07_calendar.png)。18751、18752 已关闭。
+- [启动参数单测](tests/test_dev_web.py) 覆盖开发与生产启动。非盲锁 Python 测试 268 项通过，4 项按 Step A 清单排除。禁推送期间，发布测试仅在临时仓校验推送参数并用本地拉取模拟写入，未验证实际推送。`npx tsc --noEmit`、`npm run build`、`npm run i18n:parity`、`ruff check code_harness eval_suite tests adapters scripts/dev_web.py`、Git 空白检查及排除锁定 JSONL 的历史与工作树隐私扫描均通过。
+
+## Step B 交付记录
+
+**2026-12-16 · codex · STAGE_3P5_READY_FOR_REVIEW · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 已完成 Step B。运行 `golden-a55d7e0b5854462bb966e9716f42fbe8`，两仓 30 题，B0–B3 各三遍，三轮候选均走物理盲锁。待协调者独立复验，未合并、未推送。
+
+- `b30d19d` [专用入口](eval_suite/wiring.py) · `d189a1e` [四份真实报表](reports/)和[核账记录](artifacts/stage3p5/pilot_verification.json) · `4ff18d6` [五张 1440×900 中文截图及浏览器记录](artifacts/stage3p5_ui/) · [实验卡](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card) · [两轮对照、门控与失例](docs/STAGE3B_BENCHMARK_REPORT.md)。
+- Dev B2 为 0.705565 ± 0.016033，对 B0 高 0.136028，8 胜 2 平 5 负。Holdout B2 为 0.655963 ± 0.010624，对 B0 高 0.221040，10 胜 1 平 4 负。相较旧 B2，分别提高 0.097009、0.073606。三轮均为 REJECTED_GUARDRAIL，Dev 增益不足，盲测实测成本超限。晋升和过拟合拦截均为 0。B3 独立复测原策略，Dev 与 Holdout 分别低于 B2 0.014157、0.019685。按 ADR-002 §5 披露五项波动告警。
+- 两仓 DONE，恢复 0 次。私有 `.cache/stage3p5/ledger.sqlite` 的 1,881 笔全部结算，实耗 1.922430360 USD，3.50 USD 上限余 1.577569640 USD。SQLite 完整、无外键错误和逐笔复价差异。保留私有缓存与账本，余额不授权重跑。
+- 318 个报表对象均通过 Pydantic 与 JSON Schema，315 条唯一 Dev 轨迹，无 Holdout 轨迹或 FIXTURE 泄露。非盲锁测试 266 项通过，4 项按盲锁排除，契约及 API 单独复验 29 项通过。Playwright 6 项通过，5 张截图已目检，控制台、页面、HTTP、请求失败和 ModelGo 卡片均为 0，18751/18752 已关闭。Ruff、Git 空白检查及排除锁定 JSONL 的隐私与路径扫描通过。
+- 下一步由协调者对照 [只读复核说明](eval_suite/USAGE.md) 核验四份摘要、账本、判决、实验卡与中文截图。当前无执行阻塞。
+
+## Step B 过程记录
+
+**2026-12-16 · codex · STAGE_3P5_STEP_B_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 认领 Step B。已核对两仓 SHA、独立向量缓存完整性及无旧账本、索引和原生库。协调者已独立复验 Step A 并放行本轮 30 题 Pilot。下一步离线验证专用入口，使用新账本 `.cache/stage3p5/ledger.sqlite`、3.50 USD 上限与 ADR-002 §5 / §5.1 执行一次全量复跑。禁止推送。
+
+- **2026-12-16 · codex · LOCALLY_VERIFIED**。`b30d19d` 的 `--stage3p5-pilot-approved` 仅接受两仓预置向量，拒绝旧索引、旧账本和旧恢复参数。266 项离线测试通过，4 项真实盲锁测试排除。Dev、Holdout 图索引分别重建 31.35、72.22 秒，原生 B0 分别入库 4,168、18,024 个文件。Dev B2 为 0.705565 ± 0.016033，对 B0 为 8 胜 2 平 5 负。`.cache/stage3p5/gate-{1,2,3}.json` 均记录 REJECTED_GUARDRAIL。315 格 Dev 已完成，原进程正在隔离子进程内做最终盲测。下一步等待退出并核对四报表和新账本，禁止重派。
+
+## Step A 记录
+
+**2026-12-16 · codex · STAGE_3P5_STEP_A · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 基于 Gate 3 的 `798a937`。七项修复完成，等待协调者独立复验。未启动 Step B、合并或推送。
+
+- `7b68715` · [检索与路由](code_harness/router/retrieval.py)和[索引](code_harness/graph/store.py)。切分功能词后再生成中文二元词，社区文档和有具体命中时的根说明文档分别按 0.3 和 0.65 降权。补齐双问句、生命周期路由。L3 在步数预算内以原问句和规划词精读 50 行，受剩余行区间和字符上限约束。按 BM25 复查长文件的非重叠片段，反查跨文件调用、导入和文档关系，冲突审计分别选取文档与源码证据。
+- `50927ed` · [提案](eval_suite/evolution/proposer.py)、[参数透传](eval_suite/wiring.py)与 [ADR-002 §5.1](docs/adr/ADR-002-eval-independence-and-small-sample-gating.md)。默认 2 跳，四类 Dev 归因对应结构化策略调整。平均成本上限取原价 1.15 倍和原价加 $0.0003 的较大值，其余六项条件保持不变。
+- `b2f0385` · [中文评测台](upstream/deeptutor/web/app/%28workspace%29/eval-lab/page.tsx)和[浏览器验收](artifacts/stage3p5_ui/browser_verification.json)。路由内不挂载 ModelGo，真实报告的徽章按当前评测配置标明 DeepSeek API、deepseek-flash 与本地 MiniLM-384。四视图支持中文筛选、格式化指标、短轨迹标题、类型化锚点和有向依赖。保留原始回答、源码和配置供核对。
+- 离线验证使用本地 MiniLM 与已缓存的 Web 字体。`tests/` 和 `eval_suite/tests/test_judges.py` 通过 256 项，显式排除 `test_locked_questions[holdout]`、`test_pinned_source_audit`、`test_opaque_boundary`、`test_real_contract_outputs_in_temporary_directory`。`ruff check code_harness eval_suite tests adapters`、`npx tsc --noEmit`、`npm run build`、`git diff --check` 通过。使用项目卫生扫描器，在索引与提交树的条目层排除盲锁 JSONL 后扫描，隐私和路径命中均为 0。
+- Playwright 真实报告环境 6/6、隔离空目录环境 5/5，均含两项展示函数测试。Chrome 实测 315 条 Dev 轨迹、3 个提案、2 个仓库，四视图与展开子图共 [5 张 1440×900 截图](artifacts/stage3p5_ui/)。控制台、页面、HTTP、请求失败和赞助卡各 0。端口 18751、18752 均已关闭。四份 `reports/` 与 `798a937` 逐字节一致。未读取真实盲测题，在线 API 调用 0，新增费用 $0。
+- 下一步由协调者独立核验上述提交和截图，再决定是否放行 Step B。历史报表只用于显示验收，修复后的质量、成本与延迟变化仍待实跑。
+
+## Gate 3 验收记录
+
 **2026-12-16 · agy & codex · STAGE_3B_GATE_3_PASSED · INDEPENDENTLY_VERIFIED**。Gate 3 独立复验与用户放行均已通过，分支 `kaiykk/s3b-full-benchmark-codex` 已零冲突合入 `main`（全量 243/243 单测绿灯、5 张 `1440×900` `REAL DATA` 截图目视验收、315 条纯 Dev Trace 零 Holdout/FIXTURE 泄露、全历史隐私扫描 0 命中）并自动推送至 `kaiykk/deeptutor-code-harness`。
 
 - [实验卡](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card) · [报告与三个真实 Dev 失例](docs/STAGE3B_BENCHMARK_REPORT.md) · [正式报表](reports/) · [门控与核账](artifacts/stage3b/pilot_verification.json) · [五张 REAL DATA 截图及验证记录](artifacts/stage3_ui/browser_verification.json)。

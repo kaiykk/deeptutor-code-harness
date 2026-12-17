@@ -63,6 +63,9 @@ def main():
                     HOST,
                     "--port",
                     str(args.api_port),
+                    # Keep upstream connections alive beyond the proxy's idle window.
+                    "--timeout-keep-alive",
+                    "75",
                 ],
                 cwd=SOURCE,
                 env=env,

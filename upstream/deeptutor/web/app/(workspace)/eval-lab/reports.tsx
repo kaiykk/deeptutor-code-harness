@@ -9,6 +9,9 @@ import type {
   TraceRecord,
 } from '../../../../../../contracts/eval.types'
 import s from './lab.module.css'
+import { labelOf } from './presentation'
+
+export { labelOf, money, score, seconds } from './presentation'
 
 export type Mode = EvalSummary['mode']
 export type { BatchSummary, TraceRecord }
@@ -20,6 +23,20 @@ interface Reports {
 }
 
 type Result<T> = { url: string; value: T | PendingRun | null } | { url: string; error: true }
+
+// Retry the GET once. Provenance and JSON checks stay outside the retry boundary.
+async function fetchReport(url: string, signal: AbortSignal) {
+  const request = () => apiFetch(url, { cache: 'no-store', signal })
+  try {
+    const response = await request()
+    if (![500, 502, 503, 504].includes(response.status)) return response
+  } catch (error) {
+    if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+  }
+  await new Promise(resolve => setTimeout(resolve, 150))
+  signal.throwIfAborted()
+  return request()
+}
 
 export function useReport<K extends keyof Reports>(
   name: K,
@@ -34,7 +51,7 @@ export function useReport<K extends keyof Reports>(
   useEffect(() => {
     const controller = new AbortController()
     async function read() {
-      const response = await apiFetch(url, { cache: 'no-store', signal: controller.signal })
+      const response = await fetchReport(url, controller.signal)
       const preview = mode === 'preview'
       if (
         !response.ok ||
@@ -86,28 +103,24 @@ export function ReportView<T extends Reports[keyof Reports]>({
   if (error)
     return (
       <div role="alert" className={s.empty}>
-        <h2>Couldn’t load this report</h2>
-        Check the local server and report format.
+        <h2>报告加载失败</h2>
+        请检查本地服务和报告格式。
         <button className={s.button} onClick={retry}>
           <RefreshCw size={15} />
-          Retry
+          重试
         </button>
       </div>
     )
   if (value === undefined)
     return (
-      <div role="status" aria-label="Loading report" className={s.skeleton}>
+      <div role="status" aria-label="正在加载报告" className={s.skeleton}>
         <div />
         <div />
         <div />
       </div>
     )
   if (value === null)
-    return (
-      <div className={s.empty}>
-        No results for this repository and split. Try another selection.
-      </div>
-    )
+    return <div className={s.empty}>当前仓库和数据集没有匹配结果，请更换筛选条件。</div>
   if ('status' in value)
     return (
       <div className={s.pending}>
@@ -149,10 +162,8 @@ export function ReportView<T extends Reports[keyof Reports]>({
           </svg>
         </div>
         <span className={s.tag}>PENDING_RUN</span>
-        <h2>Waiting for a benchmark run</h2>
-        <p>
-          Real results will appear here once the benchmark runner writes the report for this view.
-        </p>
+        <h2>等待评测运行</h2>
+        <p>评测程序写入本视图的报告后，这里会显示真实结果。</p>
         <div className={s.files}>
           <strong>
             <FolderOpen size={16} /> reports/
@@ -165,7 +176,7 @@ export function ReportView<T extends Reports[keyof Reports]>({
           ))}
         </div>
         <button className={s.primary} onClick={preview}>
-          Inspect contract preview <ArrowRight size={16} />
+          查看契约预览 <ArrowRight size={16} />
         </button>
       </div>
     )
@@ -188,7 +199,7 @@ export function Filter({
       <option value="">{label}</option>
       {options.map(item => (
         <option key={item} value={item}>
-          {item}
+          {labelOf(item)}
         </option>
       ))}
     </select>
@@ -210,13 +221,11 @@ export function Segments({
     <div role="group" aria-label={label} className={s.segments}>
       {items.map(item => (
         <button key={item} aria-pressed={item === value} onClick={() => onChange(item)}>
-          {item}
+          {labelOf(item)}
         </button>
       ))}
     </div>
   )
 }
 
-export const money = (value: number) =>
-  '$' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 })
 export type ViewProps = { mode: Mode; repo: string; preview: () => void }

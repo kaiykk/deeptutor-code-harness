@@ -12,7 +12,7 @@ import {
   Search,
   ShieldAlert,
 } from 'lucide-react'
-import { Filter, money, type BatchSummary } from './reports'
+import { Filter, labelOf, money, seconds, type BatchSummary } from './reports'
 import s from './lab.module.css'
 
 const states = [
@@ -54,7 +54,7 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
               <b className={tone}>
                 <Icon size={16} />
               </b>
-              {name}
+              {labelOf(name)}
             </span>
             <strong>{data.counts[name]}</strong>
           </button>
@@ -64,22 +64,22 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
         <div className={s.heading}>
           <h2>
             <Gauge size={17} />
-            Run budget
+            运行预算
           </h2>
           <b className={s.tag}>
             <RotateCcw size={13} />
-            Resumes · {data.resume_count}
+            已续跑 {data.resume_count} 次
           </b>
         </div>
         <div className={s.budget}>
           <div className={s.between}>
             <span>
-              <strong>{money(data.budget_used_usd)}</strong> / {money(data.budget_cap_usd)} USD
+              <strong>{money(data.budget_used_usd)}</strong> / {money(data.budget_cap_usd)} 美元
             </span>
-            {budget === null ? 'No positive cap' : Number(budget.toFixed(2)) + '% used'}
+            {budget === null ? '未设预算上限' : '已用 ' + budget.toFixed(2) + '%'}
           </div>
           <progress
-            aria-label="Budget used"
+            aria-label="已用预算"
             value={data.budget_used_usd}
             max={data.budget_cap_usd || 1}
           />
@@ -89,15 +89,15 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
         <div className={s.heading}>
           <h2>
             <BookCopy size={17} />
-            Repositories
+            仓库列表
           </h2>
           <div className={s.controls}>
             <label>
               <Search size={15} />
               <input
                 type="search"
-                aria-label="Search repositories"
-                placeholder="Search repositories"
+                aria-label="搜索仓库"
+                placeholder="搜索仓库"
                 value={q}
                 onChange={e => {
                   search(e.target.value)
@@ -106,7 +106,7 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
               />
             </label>
             <Filter
-              label="All statuses"
+              label="全部状态"
               value={status}
               onChange={update}
               options={states.map(([name]) => name)}
@@ -118,13 +118,13 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
             <thead>
               <tr>
                 {[
-                  'Repository',
-                  'Commit',
-                  'Split',
-                  'Status',
-                  'Elapsed (ms)',
-                  'Cost (USD)',
-                  'Quarantine reason',
+                  '仓库',
+                  '提交版本',
+                  '数据集',
+                  '状态',
+                  '耗时（秒）',
+                  '成本（美元）',
+                  '隔离原因',
                 ].map(h => (
                   <th key={h}>{h}</th>
                 ))}
@@ -139,11 +139,13 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
                   <td>
                     <code title={r.commit_sha}>{r.commit_sha.slice(0, 8)}</code>
                   </td>
-                  <td>{r.split}</td>
+                  <td>{labelOf(r.split)}</td>
                   <td>
-                    <b className={states.find(([name]) => name === r.status)?.[2]}>{r.status}</b>
+                    <b className={states.find(([name]) => name === r.status)?.[2]}>
+                      {labelOf(r.status)}
+                    </b>
                   </td>
-                  <td>{r.elapsed_ms.toLocaleString('en-US')}</td>
+                  <td>{seconds(r.elapsed_ms)}</td>
                   <td>{money(r.cost_usd)}</td>
                   <td className={s.reason}>{r.quarantine_reason || '—'}</td>
                 </tr>
@@ -151,13 +153,14 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
             </tbody>
           </table>
         </div>
-        {!rows.length && <div className={s.empty}>No matching repositories.</div>}
+        {!rows.length && <div className={s.empty}>没有匹配的仓库。</div>}
         <div className={s.pagination}>
-          {rows.length ? start + 1 : 0}–{Math.min(start + pageSize, rows.length)} of {rows.length}
+          {rows.length ? start + 1 : 0}–{Math.min(start + pageSize, rows.length)}，共 {rows.length}{' '}
+          个仓库
           <button
             className={s.button}
             disabled={!page}
-            aria-label="Previous page"
+            aria-label="上一页"
             onClick={() => go(page - 1)}
           >
             <ChevronLeft size={15} />
@@ -165,7 +168,7 @@ export default function Batch({ data, repo }: { data: BatchSummary; repo: string
           <button
             className={s.button}
             disabled={start + pageSize >= rows.length}
-            aria-label="Next page"
+            aria-label="下一页"
             onClick={() => go(page + 1)}
           >
             <ChevronRight size={15} />

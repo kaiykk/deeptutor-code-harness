@@ -344,8 +344,8 @@ def test_deep_and_policy(index, repo, tmp_path):
     shallow = retrieve(index, repo, "Trace launch", policy=HarnessPolicy.load(yaml_path))
     assert "subscribe" not in {n.symbol for n in shallow.graph.nodes}
     for options in (
-        {"max_hops": 3},
-        {"max_tool_steps": 4},
+        {"max_hops": 4},
+        {"max_tool_steps": 6},
         {"min_confidence": 1.1},
         {"unknown": True},
     ):
@@ -916,3 +916,176 @@ def test_unmatched_synonyms_cannot_dilute_confidence_or_supply_missing_literals(
         assert confidence([]) == confidence(["absent", "unseen"])
         assert confidence(["render", "frame", "return"]) <= confidence([]) + 0.25
     assert _strength("支持 render_v2", [item], True, 1, ["frame", "render", "return"]) == 0
+
+
+def test_chinese_function_words_cannot_generate_partial_matches():
+    from code_harness.graph.store import terms
+
+    assert not terms(
+        "为什么 什么 怎么 如何 是否 能否 可以 需要 看不到 看不 不到 哪些 哪个 多少 怎样 "
+        "还是 或者 以及 因为 所以 如果 但是 不过 已经 现在 目前 这个 那个 这些 那些 "
+        "一个 一次 一下 其中 关于 通过 进行 时候 的话"
+    )
+    technical = "默认 检查 队列 冲突 超时 缓存 异步 快照 代理 工具 插件".split()
+    assert set(technical) <= set(terms("为什么看不到" + "或者".join(technical)))
+    assert terms("如何检查缓存") == terms("检查缓存")
+
+
+def test_community_and_root_doc_discount_is_contextual(tmp_path, monkeypatch):
+    from code_harness.graph.store import SparseIndex
+
+    # Isolate the document priors from BM25 length normalization on filenames.
+    monkeypatch.setattr(SparseIndex, "bm25", lambda self, q: [1.0] * len(self.chunks))
+
+    class Constant:
+        dim, model_id = 2, "constant"
+
+        def embed(self, texts):
+            return [[1, 0]] * len(texts)
+
+    docs = ["CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE.md", "SECURITY.md", "CHANGELOG.md"]
+    _, idx = synthetic_index(
+        tmp_path, dict.fromkeys([*docs, "README_zh.md", "docs/guide.md"], "zeta"), Constant()
+    )
+    for q, discount in [("zeta", 0.65), ("zeta README", 1)]:
+        scores = {h.node.file_path: h.score for h in idx.search(q, 32)}
+        assert scores["README_zh.md"] == pytest.approx(discount * scores["docs/guide.md"])
+        for name in docs:
+            assert scores[name] == pytest.approx(0.3 * scores["docs/guide.md"])
+    _, only = synthetic_index(tmp_path / "solo", {"README.md": "zeta"}, Constant())
+    assert only.search("zeta")[0].score == 2
+
+
+def test_two_questions_and_lifecycle_preserve_stronger_routes():
+    for query in (
+        "谁接收？谁处理?",
+        "where? when?",
+        "哪个钩子交给下游",
+        "队列已满",
+        "捕获异常",
+        "组装与裁剪",
+        "抛出错误",
+        "先后顺序",
+        "中间件回调",
+        "回退降级",
+        "之前与之后",
+        "dispatch",
+        "handoff",
+        "fallback",
+        "propagation",
+        "lifecycle",
+        "middleware",
+        "hooks",
+    ):
+        assert classify_query(query).route_type == "DEEP_MULTI_HOP"
+    assert classify_query("文档冲突？实现是什么？").route_type == "CONFLICT_AUDIT"
+    assert classify_query("虚构钩子？在哪？").route_type == "OUT_OF_SCOPE"
+    assert classify_query("缓存默认值？").route_type == "FAST_SINGLE_HOP"
+
+
+def test_generic_words_never_drive_grep(tmp_path):
+    from code_harness.router.retrieval import LOW_PRIORITY, _grep_pattern
+
+    root, idx = synthetic_index(tmp_path, {"a.ts": "export function check() { return true }"})
+    hits = idx.search("check")
+    result = SimpleNamespace(evidence=[], graph=SimpleNamespace(nodes=[hits[0].node]))
+    for name in LOW_PRIORITY:
+        assert _grep_pattern(idx, root, name + "()", result, hits, [], ["check"]) is None
+        assert (
+            _grep_pattern(idx, root, name + " parsePacket", result, hits, [], []) == "parsePacket"
+        )
+
+
+@pytest.mark.parametrize("path", ["src/pool.ts", "guide/transactions.md"])
+@pytest.mark.parametrize("query", ["如何释放", "如何释放 buffer"])
+def test_long_file_bm25_reread_with_fused_keywords_and_no_grep(tmp_path, path, query):
+    from code_harness.router.retrieval import _dynamic
+
+    text = (
+        "import x from 'generic'\n"
+        + "// filler\n" * 166
+        + "缓存过期后释放链接\n"
+        + "// filler\n" * 70
+    )
+    root, idx = synthetic_index(tmp_path, {path: text})
+    result = SimpleNamespace(
+        evidence=[SimpleNamespace(file_path=path, start_line=1, end_line=40, excerpt=text[:220])],
+        graph=SimpleNamespace(nodes=[]),
+        route_type="DEEP_MULTI_HOP",
+        usage=[],
+    )
+    _dynamic(idx, root, query, result, HarnessPolicy(max_tool_steps=1), [], [], ["缓存过期"])
+    assert len(result.usage) == 1 and len(result.evidence) == 2
+    extra = result.evidence[-1]
+    assert 40 < extra.start_line <= 168 <= extra.end_line
+    assert 45 <= extra.end_line - extra.start_line + 1 <= 60
+    assert "缓存过期" in extra.excerpt
+    assert extra.excerpt == "\n".join(text.splitlines()[extra.start_line - 1 : extra.end_line])
+
+
+def test_late_invocation_wins_over_import_and_reverse_graph_is_kept(tmp_path):
+    root, idx = synthetic_index(
+        tmp_path,
+        {
+            "producer.py": "def resolve_packet(): return 1",
+            "queue.py": "from producer import resolve_packet\n"
+            + "# filler\n" * 223
+            + "def receive():\n    return resolve_packet()\n"
+            + "# end\n" * 50,
+            "guide.md": "# Usage\nCall resolve_packet for network input.",
+        },
+    )
+    result = retrieve(idx, root, "Trace resolve_packet()", policy=HarnessPolicy(fast_k=1))
+    assert {"DIRECT_CALLS", "DOC_MENTIONS", "IMPORTS"} <= {e.kind for e in result.graph.edges}
+    assert any(
+        e.file_path == "queue.py" and e.start_line <= 226 <= e.end_line for e in result.evidence
+    )
+    assert sum(u.step.startswith("L3") for u in result.usage) <= 3
+
+
+def test_audit_independent_subsets_beyond_global_pool(tmp_path, monkeypatch):
+    root, idx = synthetic_index(
+        tmp_path,
+        {
+            "src/service.go": "package x\nfunc Rebalance() { /* shard relocation */ }",
+            "guide.md": "initial notes",
+            "docs/scaling.md": "# Tuning\nshard relocation on cluster resize",
+            "options.yaml": "shard: relocation",
+        },
+    )
+    hits = idx.search("Rebalance", 1)
+    monkeypatch.setattr(idx, "search", lambda *args, **kwargs: hits)
+    result = retrieve(
+        idx,
+        root,
+        "Rebalance 冲突",
+        policy=HarnessPolicy(fast_k=1, max_tool_steps=0),
+        planner=lambda _: (
+            ["shard", "relocation"],
+            Usage(step="offline", prompt_tokens=1, completion_tokens=1, cost_usd=0, latency_ms=1),
+        ),
+    )
+    assert {"src/service.go", "docs/scaling.md"} <= {e.file_path for e in result.evidence}
+    assert not any(u.step.startswith("L3") for u in result.usage)
+
+
+def test_dynamic_grep_uses_planned_terms_to_choose_between_invocations(tmp_path):
+    from code_harness.router.retrieval import _dynamic
+
+    text = (
+        "import send from './client'\nsend('ok')\n"
+        + "// filler\n" * 214
+        + "send(retryPacket)\n"
+        + "// more\n" * 40
+    )
+    root, idx = synthetic_index(tmp_path, {"client.ts": text})
+    result = SimpleNamespace(
+        evidence=[], graph=SimpleNamespace(nodes=[]), route_type="DEEP_MULTI_HOP", usage=[]
+    )
+    _dynamic(
+        idx, root, "Trace send", result, HarnessPolicy(max_tool_steps=2), [], [], ["retryPacket"]
+    )
+    assert len(result.usage) == 2
+    [item] = result.evidence
+    assert item.start_line > 160 and "send(retryPacket)" in item.excerpt
+    assert item.end_line - item.start_line == 49
