@@ -1,38 +1,57 @@
-# CodeTutor Harness
+# CodeTutor Harness（已封存归档 · 私有里程碑）
 
-基于 [HKUDS/DeepTutor v1.7.7](https://github.com/HKUDS/DeepTutor/tree/1961fbe95a16f03c9e0b79834c4b9344454e42a0) 的纯 Web 多仓库代码问答评测工作台。沿着一条回答的检索轨迹，可以检查召回了哪些调用关系，以及每条引用能否定位到源码行。后续跨仓评测将检验在开发仓上改进的策略能否泛化到未参与调优的仓库。
+> **仓库状态**：`ARCHIVED_FROZEN`（Stage 3.5 已通过独立复验并封版，不再在本仓新增功能）。
+>
+> **隐私与可见性红线**：本仓 Git 历史包含评测盲测集 `eval_suite/datasets/phase1a_holdout.jsonl`，**必须长期保持 Private 作为私有评测与历史真源，严禁直接切换为 Public**。后续独立开源项目（纯本地代码图谱与交互式导览工具）将在全新独立仓库中建设，按需复用本仓已验证的图构建与行级校验核心模块。
 
-**当前可体验 [Eval & Trace Lab](docs/STAGE1_EVAL_LAB.md)。真实基准结果为 `PENDING_RUN`。** 默认页面只读取真实报告。预览页面使用带常驻水印的契约样例，截图中的样例数值不代表模型表现。
+基于 [HKUDS/DeepTutor v1.7.7](https://github.com/HKUDS/DeepTutor/tree/1961fbe95a16f03c9e0b79834c4b9344454e42a0) 集成的纯 Web 多仓库代码问答与盲锁评测工作台。通过三层 Code-GraphRAG、自适应检索路由与固定 commit 行级确定性引用校验，在真实双仓 30 题（开发集 + 物理盲锁留出集）上完成了 B0–B3 同模型消融、3 轮盲锁自进化门控验证与 `/eval-lab` 中文可视化闭环。
 
-## 从一条 Trace 看懂评测
+## 最终实测结果（Stage 3.5 · `golden-a55d7e0b5854462bb966e9716f42fbe8`）
 
-打开预览页，在 **Trace** 视图选择一条开发集样例，点击调用图节点，核对对应的文件、行号与引用校验状态。再回到总览，查看不同检索方案的质量与成本如何对比。
+统一采用 `DeepSeek API`（`temp=0`，3 次重复）与本地离线 `paraphrase-multilingual-MiniLM-L12-v2`（384 维 CPU ONNX，详见 [ADR-003](docs/adr/ADR-003-llm-local-embedding-and-eval-compat.md)），1,881 笔在线调用全部结算，总实耗 **$1.9224 USD**（预算上限 $3.50 USD）。
 
-| Stage 1 截图 | 可检查的内容 |
+| 数据分片（仓库） | B0 原版 DeepTutor | B1 混合检索 | B2 Code-GraphRAG + 校验 | B2 vs B0 增益 / 配对胜平负 | B3 自进化复测 |
+| --- | --- | --- | --- | --- | --- |
+| **Dev 15 题**（`bytedance/deer-flow`） | `0.5695 ± 0.0216` | `0.4533 ± 0.0111` | **`0.7056 ± 0.0160`** | **`+0.1360`（8 胜 / 2 平 / 5 负）** | `0.6914 ± 0.0161` |
+| **Holdout 15 题（物理盲锁）**（`deepseek-ai/deepseek-harness`） | `0.4349 ± 0.0698` | `0.4646 ± 0.0135` | **`0.6560 ± 0.0106`** | **`+0.2210`（10 胜 / 1 平 / 4 负）** | `0.6363 ± 0.0417` |
+
+- **Holdout 分题型实证**：B2 在跨文件多跳（C2 `5/5`）、文档-源码冲突（C3 `3/3`）和诚实拒答（C4 `3/3`）上全面胜出，单次执行成本较 B0 下降约 **6.4×**，P95 延迟快约 **3.9×**。
+- **诚实门控与已知边界**：3 轮自进化候选均因 Dev 增益未过线及盲测成本超限被 7 项门控诚实拦截（`REJECTED_GUARDRAIL: 3`、`PROMOTED: 0`、`REJECTED_OVERFIT: 0`）；本轮按 [ADR-002 §5](docs/adr/ADR-002-eval-independence-and-small-sample-gating.md) 披露 5 项小样本波动告警；详见[《面试实验卡》](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card)与[对照分析报告](docs/STAGE3B_BENCHMARK_REPORT.md)。
+
+## 最终界面验收（Stage 3.5 中文真实数据）
+
+| 验收截图 | 覆盖范围 |
 | --- | --- |
-| [真实模式空态](artifacts/stage1_ui/01_real_pending.png) | 缺少报告时显示 `PENDING_RUN` |
-| [消融总览](artifacts/stage1_ui/02_overview_ablation.png) | 按数据集和题型筛选 B0–B3，切换成本与延迟轴 |
-| [Trace 与调用图](artifacts/stage1_ui/03_trace_graph_detail.png) | 路由、调用关系、源码片段与行级引用 |
-| [策略演进](artifacts/stage1_ui/04_evolution_diff.png) | 对比 Dev 与 Holdout 聚合曲线，检查策略差异与拒绝原因 |
-| [批处理监控](artifacts/stage1_ui/05_batch_monitor.png) | 预算、续跑计数和异常隔离 |
-| [仓库切换](artifacts/stage1_ui/06_repo_workspace_switcher.png) | 切换当前分析的代码仓库 |
+| [消融与帕累托总览](artifacts/stage3p5_ui/01_overview.png) | Dev/Holdout 分片切换、B0–B3 质量-成本-延迟对比 |
+| [Trace 轨迹检验器](artifacts/stage3p5_ui/02_trace_inspector.png) | 315 条纯 Dev 轨迹（零 Holdout 泄露）、模型与索引配置徽章 |
+| [展开调用图与源码锚点](artifacts/stage3p5_ui/03_trace_expanded.png) | 有向子图、分类型锚点与固定 commit 行级引用核验 |
+| [策略演进与门控记录](artifacts/stage3p5_ui/04_evolution.png) | Dev/Holdout 聚合对比、3 轮候选差异与 `REJECTED_GUARDRAIL` 原因 |
+| [批处理与预算监控](artifacts/stage3p5_ui/05_batch.png) | 双仓状态、账本结算与续跑记录 |
+| [任务看板（无赞助弹窗）](artifacts/stage3p5_ui/06_kanban.png) | 全站移除第三方赞助弹窗后的侧栏与工作区联动 |
+| [日历视图（无赞助弹窗）](artifacts/stage3p5_ui/07_calendar.png) | 跨路由零控制台/网络错误验收 |
 
-## 架构与进度
+## 架构与可复用核心资产
 
-采用前端契约先行（Frontend-First）。Next.js 的 `/eval-lab` 四个视图通过 HTTP 调用只读 API。后端采用变体 A，在[适配器](adapters/deeptutor/app.py)中用 FastAPI `app.mount` 把子应用挂到 `/api/code-harness`，保留上游后端实现。API 按[共享 Schema](contracts/schemas.json)校验响应，真实报告与预览样例互不回退。
+本仓采用前端契约先行与外层 FastAPI `app.mount`（[adapters/deeptutor/app.py](adapters/deeptutor/app.py)）零侵入集成策略，全量 272 项自动化测试通过。以下独立模块可作为下一代独立项目的可复用底座：
 
-| 阶段 | 状态 | 范围 |
+- **三层多语言代码图引擎**：`code_harness/graph/`（Tree-sitter AST 解析、跨文件导入与事件注册边、BM25 + 选择性稠密向量、Git blob SHA 锚定）
+- **确定性源码行级引用校验器**：`code_harness/verifier/`（校验路径存在性、行号合法性与符号命中，拦截硬幻觉）
+- **有界只读源码检索原语**：`code_harness/router/tools.py`（符号检索、窗口精读与预算上限控制）
+- **可续跑批处理与预算熔断闸**：`code_harness/batch/`（SQLite 状态机与并发预算硬熔断）
+
+## 里程碑归档记录
+
+| 阶段 | 状态 | 摘要 |
 | --- | --- | --- |
-| Gate 0 | `INDEPENDENTLY_VERIFIED` | 集成探针、共享契约与 [6 份已采纳的 ADR](docs/adr/README.md) |
-| Gate 1 | `INDEPENDENTLY_VERIFIED` | 四视图、仓库切换、只读 API 与双模式浏览器验收 |
-| Stage 2 | 开发中 | 三层 Code-GraphRAG、行级校验、可续跑批处理、独立评测与跨仓 Holdout 策略门控 |
-| Stage 3 | `PENDING_RUN` | 计划对比原版 DeepTutor、混合检索、图检索与自进化策略。首轮计划为 deer-flow 开发集和 deepseek-harness 盲测集各 15 题 |
+| Gate 0 | `INDEPENDENTLY_VERIFIED` | 集成探针、共享契约与 [6 份已采纳 ADR](docs/adr/README.md) |
+| Gate 1 & 1.5 | `INDEPENDENTLY_VERIFIED` | `/eval-lab` 四视图、只读 API、发版隐私扫描与私有仓首推 |
+| Gate 2 | `INDEPENDENTLY_VERIFIED` | Stage 2A/2B/2C 三大后端引擎与 30 题独立真源集（156/156 单测） |
+| Gate 3 | `INDEPENDENTLY_VERIFIED` | Stage 3B 首轮双仓 30 题真跑闭环、浏览器验收与实验卡（243/243 单测） |
+| Stage 3.5（封版） | `INDEPENDENTLY_VERIFIED` | 7 项检索与门控根治、双仓 30 题复跑、中文界面与全站无广告修复（272/272 单测） |
 
-详见[产品需求](docs/PRD.md)与[评测协议](docs/EVAL_AND_BENCHMARK_SPEC.md)。开发阶段仅允许门控程序对盲测集进行评测，界面只展示盲测聚合结果。
+## 本地只读复查启动
 
-## 本地启动
-
-在仓库根目录运行。以下使用 Stage 1 验证过的 macOS arm64 依赖清单，需安装 uv、Node.js 和 npm。只读面板无需模型密钥。
+仅用于本地回看本仓历史报告与界面（无需模型密钥）：
 
 ```sh
 uv venv --python 3.12 .cache/s1/unified
@@ -41,8 +60,8 @@ uv pip install -p .cache/s1/unified/bin/python -r artifacts/stage0/unified-py312
 .cache/s1/unified/bin/python scripts/dev_web.py --production
 ```
 
-打开[真实模式](http://127.0.0.1:18702/eval-lab)或[契约预览](http://127.0.0.1:18702/eval-lab?mode=preview)。按 Ctrl+C 停止前后端。需要在线模型时，以根目录的 `.env.example` 为模板配置本地 `.env`，切勿提交该文件或任何凭据。
+打开 [http://127.0.0.1:18702/eval-lab](http://127.0.0.1:18702/eval-lab) 浏览已落盘的真实报告，按 `Ctrl+C` 停止。
 
 ## 上游与许可
 
-Web 工作区和基础服务来自 HKUDS 及 DeepTutor 贡献者，遵循 [Apache License 2.0](upstream/deeptutor/LICENSE)。[上游快照](upstream/deeptutor/README.md)保留原有署名和[第三方声明](upstream/deeptutor/THIRD_PARTY_NOTICES.md)。本项目新增 Eval & Trace Lab 页面、导航入口、API 适配器与评测契约。版本锁定和集成边界见[集成记录](docs/INTEGRATION_MAP.md)。
+Web 工作区和基础服务来自 HKUDS 及 DeepTutor 贡献者，遵循 [Apache License 2.0](upstream/deeptutor/LICENSE)。[上游快照](upstream/deeptutor/README.md)保留原有署名和[第三方声明](upstream/deeptutor/THIRD_PARTY_NOTICES.md)。版本锁定和集成边界见[集成记录](docs/INTEGRATION_MAP.md)。

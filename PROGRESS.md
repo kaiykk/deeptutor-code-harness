@@ -2,11 +2,12 @@
 
 ## 当前状态
 
-**2026-12-17 · agy & codex · STAGE_3P5_MERGED_TO_PRIVATE_MAIN · INDEPENDENTLY_VERIFIED**。Stage 3.5（7 项全栈根治 + 30 题全量复跑 + 中文 `/eval-lab` + 全站移除 `ModelGo` 广告 + Uvicorn 75s Keep-Alive 与单次瞬时重试 + 翻译代码精简）已合入私有 `main`（全量 **272/272** 单测通过、全历史隐私扫描 0 命中）并自动推送至私有远端 `kaiykk/deeptutor-code-harness`；本地 `18702` 预览服务已关闭。
+**2026-12-17 · agy · ARCHIVED_FROZEN · INDEPENDENTLY_VERIFIED**。本仓（`kaiykk/deeptutor-code-harness`）已完成 **Stage 0 → Stage 3.5** 全流程交付与封版收尾（`README.md`、`AGENTS.md`、`PROGRESS.md` 均已对齐最终实测事实，全量 **272/272** 单测通过、全历史隐私扫描 0 命中、本地 `18702` 预览服务已关闭），**正式封存归档，不再在本仓开启新开发任务**。
 
-- **公开仓发布硬红线（用户已确认）**：当前私有仓的 Git 历史包含受限盲测文件 `eval_suite/datasets/phase1a_holdout.jsonl`，**严禁直接将当前私有仓切换为 Public**！未来公开发布到 `kaiykk` 时，必须保留当前私有仓作为评测真源，并通过**允许清单导出脚本生成无私有历史、零盲测明文的全新干净公开仓库**。
-- **Stage 3.5 实测成果**：Dev B2 `0.7056 ± 0.0160`（对 B0 `+0.1360`，`8W/2T/5L`）；盲锁 Holdout B2 `0.6560 ± 0.0106`（对 B0 `+0.2210`，`10W/1T/4L`，多跳 C2 `5/5`、冲突 C3 `3/3`、拒答 C4 `3/3`）；1,881 笔全结 `$1.9224 / $3.50 USD`。
-- **下一步**：通过用户 Chrome（`web-access` CDP）深度调研 X 与 AI-native 组织高质量工程博客中的 Coding Graph / Codebase Intelligence 主流标杆，再锁定 1–2 个对标仓库与最终交付清单。
+- **封存与可见性红线**：本仓 Git 历史包含盲测文件 `eval_suite/datasets/phase1a_holdout.jsonl`，**永久保持 Private**，严禁直接切为 Public。
+- **最终里程碑实测（Stage 3.5）**：Dev B2 `0.7056 ± 0.0160`（对 B0 `+0.1360`，`8W/2T/5L`）；盲锁 Holdout B2 `0.6560 ± 0.0106`（对 B0 `+0.2210`，`10W/1T/4L`，多跳 C2 `5/5`、冲突 C3 `3/3`、拒答 C4 `3/3`）；1,881 笔全结 `$1.9224 / $3.50 USD`；3 轮自进化均诚实拦截（`REJECTED_GUARDRAIL: 3`、`PROMOTED: 0`）。
+- **可供新项目复用的已验证核心模块**：`code_harness/graph/`（Tree-sitter 多语言图构建 + BM25/选择性向量）、`code_harness/verifier/`（固定 commit 行级引用校验）、`code_harness/router/tools.py`（有界源码检索原语）。
+- **下一步**：本仓无待办事项；后续独立的本地代码理解与交互导览工具将在全新独立仓库中立项开发，与本仓完全隔离。
 
 ### Stage 3.5 Web 修复归档（2026-12-17 · codex · ab4c4f8）
 
