@@ -122,6 +122,51 @@ def test_invalid_cap_fails_before_ledger(cli, cap):
     wiring.runner.run_suite.assert_not_called()
 
 
+@pytest.mark.parametrize("extra", [
+    (), ("--max-cost-usd", "3.5001"), ("--max-cost-usd", "0"),
+    ("--max-cost-usd", "3.50", "--stage3b-approved"),
+    ("--max-cost-usd", "3.50", "--resume-pilot"),
+    ("--max-cost-usd", "3.50", "--resume-after-dev"),
+])
+def test_new_pilot_requires_own_approval_and_bounded_budget(cli, extra):
+    with pytest.raises(SystemExit) as error:
+        cli("--stage3p5-pilot-approved", *extra)
+    assert error.value.code == 2 and not wiring.FULL.parent.exists()
+    wiring.runner.run_suite.assert_not_called()
+
+
+def test_new_pilot_uses_only_vectors_and_discloses_variance(cli):
+    folder = wiring.ROOT / ".cache/stage3p5"
+    for split in wiring.PINS:
+        (folder / split).mkdir(parents=True)
+        (folder / split / "embeddings-minilm-l12.sqlite").touch()
+    args = ("--stage3p5-pilot-approved", "--max-cost-usd", "3.50")
+    cli(*args)
+    with closing(Ledger(folder / "ledger.sqlite", readonly=True)) as ledger:
+        summary = ledger.summary()
+        assert summary.budget_cap_usd == 3.5 and summary.budget_used_usd == 0
+    assert not wiring.FULL.exists()
+    with pytest.raises(ValueError, match="clean"):
+        cli(*args)
+    wiring.runner.run_suite.assert_called_once_with(
+        wiring.Factory(folder), summary.run_id, directory=wiring.ROOT / "reports",
+        enforce_std_cap=False,
+    )
+
+
+@pytest.mark.parametrize("stale", ["dev/index/bm25.json", "holdout/native", "ledger.sqlite"])
+def test_new_pilot_refuses_dirty_cache_before_dispatch(cli, stale):
+    folder = wiring.ROOT / ".cache/stage3p5"
+    for split in wiring.PINS:
+        (folder / split).mkdir(parents=True)
+        (folder / split / "embeddings-minilm-l12.sqlite").touch()
+    (folder / stale).parent.mkdir(parents=True, exist_ok=True)
+    (folder / stale).touch()
+    with pytest.raises(ValueError, match="clean"):
+        cli("--stage3p5-pilot-approved", "--max-cost-usd", "3.50")
+    wiring.runner.run_suite.assert_not_called()
+
+
 def test_factory_is_spawn_safe_and_blocks_parent_before_setup(tmp_path, monkeypatch):
     factory = pickle.loads(pickle.dumps(wiring.Factory(tmp_path)))
     monkeypatch.setattr(wiring, "prepare_tree", lambda *_: pytest.fail("unexpected checkout"))

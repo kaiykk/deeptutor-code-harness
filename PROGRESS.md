@@ -2,6 +2,10 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3P5_STEP_B_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 认领 Step B。已核对两仓 SHA、独立向量缓存完整性及无旧账本、索引和原生库。协调者已独立复验 Step A 并放行本轮 30 题 Pilot。下一步离线验证专用入口，使用新账本 `.cache/stage3p5/ledger.sqlite`、3.50 USD 上限与 ADR-002 §5 / §5.1 执行一次全量复跑。禁止推送。
+
+## Step A 记录
+
 **2026-12-16 · codex · STAGE_3P5_STEP_A · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 基于 Gate 3 的 `798a937`。七项修复完成，等待协调者独立复验。未启动 Step B、合并或推送。
 
 - `7b68715` · [检索与路由](code_harness/router/retrieval.py)和[索引](code_harness/graph/store.py)。切分功能词后再生成中文二元词，社区文档和有具体命中时的根说明文档分别按 0.3 和 0.65 降权。补齐双问句、生命周期路由。L3 在步数预算内以原问句和规划词精读 50 行，受剩余行区间和字符上限约束。按 BM25 复查长文件的非重叠片段，反查跨文件调用、导入和文档关系，冲突审计分别选取文档与源码证据。

@@ -639,13 +639,43 @@ def run_full(cap):
     return runner.run_suite(Factory(FULL), run_id, directory=ROOT / "reports")
 
 
+def run_stage3p5_pilot(cap):
+    """One fresh ADR-002 §5 run. Only per-split MiniLM vectors may predate it."""
+    folder = ROOT / ".cache/stage3p5"
+    if stage_cap(cap) > 3.50:
+        raise ValueError("Stage 3.5 cap exceeds 3.50 USD")
+    if (
+        folder.resolve() != folder
+        or not folder.is_dir()
+        or set(folder.iterdir()) != {folder / split for split in PINS}
+    ):
+        raise ValueError("expected clean Stage 3.5 cache")
+    for split in PINS:
+        directory = folder / split
+        vectors = directory / "embeddings-minilm-l12.sqlite"
+        if (
+            vectors.resolve() != vectors
+            or not vectors.is_file()
+            or set(directory.iterdir()) != {vectors}
+        ):
+            raise ValueError("expected clean split with only MiniLM vectors")
+    run_id = start_ledger(folder / "ledger.sqlite", cap)
+    return runner.run_suite(
+        Factory(folder), run_id, directory=ROOT / "reports", enforce_std_cap=False
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--micro", action="store_true")
     mode.add_argument("--stage3b-approved", action="store_true")
+    mode.add_argument(
+        "--stage3p5-pilot-approved", action="store_true",
+        help="fresh Stage 3.5 pilot with ADR-002 §5 variance disclosure (cap <= 3.50 USD)",
+    )
     parser.add_argument(
-        "--max-cost-usd", type=stage_cap, help="Stage 3B budget in USD (0 < cap <= 5)"
+        "--max-cost-usd", type=stage_cap, help="approved run budget in USD (0 < cap <= 5)"
     )
     parser.add_argument("--resume-after-dev", action="store_true")
     checkpoint = parser.add_mutually_exclusive_group()
@@ -659,12 +689,16 @@ def main():
         parser.error("the approved pilot uses a distinct checkpoint")
     if args.resume_after_dev and not args.stage3b_approved:
         parser.error("resume requires approved Stage 3B")
-    if args.stage3b_approved != (args.max_cost_usd is not None):
-        parser.error("only approved Stage 3B requires --max-cost-usd")
+    if (args.stage3b_approved or args.stage3p5_pilot_approved) != (args.max_cost_usd is not None):
+        parser.error("only an approved run requires --max-cost-usd")
+    if args.stage3p5_pilot_approved and args.max_cost_usd > 3.50:
+        parser.error("Stage 3.5 cap exceeds 3.50 USD")
     os.umask(0o077)
     if args.micro:
         # No credentials or transport required to prove a pre-dispatch denial.
         print(micro_breaker(FULL, None))
+    elif args.stage3p5_pilot_approved:
+        run_stage3p5_pilot(args.max_cost_usd)
     elif args.resume_pilot:
         resume_pilot(args.max_cost_usd)
     elif args.resume_after_dev:
