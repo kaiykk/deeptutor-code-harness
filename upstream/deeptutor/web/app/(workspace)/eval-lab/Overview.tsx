@@ -1,18 +1,27 @@
 import { useState } from 'react'
 import { ChartScatter, Table2 } from 'lucide-react'
 import type { Slice } from '../../../../../../contracts/eval.types'
-import { money, ReportView, Segments, useReport, type ViewProps } from './reports'
+import {
+  labelOf,
+  money,
+  score,
+  seconds,
+  ReportView,
+  Segments,
+  useReport,
+  type ViewProps,
+} from './reports'
 import s from './lab.module.css'
 
 const levels = [
-  ['B0', 'DeepTutor', '#8290a5'],
-  ['B1', 'Hybrid', '#347bd9'],
-  ['B2', 'Code-GraphRAG', '#8062d9'],
-  ['B3', 'Self-evolution', '#039681'],
-  ['B4', 'Smart dispatch', '#cf7728'],
+  ['B0', 'DeepTutor 原生', '#8290a5'],
+  ['B1', '混合检索', '#347bd9'],
+  ['B2', '代码图检索', '#8062d9'],
+  ['B3', '自进化', '#039681'],
+  ['B4', '智能分流', '#cf7728'],
 ] as const
-const cost = 'Cost (USD)',
-  latency = 'P95 Latency (ms)'
+const cost = '成本（美元）',
+  latency = 'P95 延迟（秒）'
 
 function matrix(group: Slice) {
   return levels.flatMap(([id, name, color]) => {
@@ -47,12 +56,12 @@ function Pareto({ rows }: { rows: ReturnType<typeof matrix> }) {
       <div className={s.heading}>
         <h2>
           <ChartScatter size={18} />
-          Pareto frontier
+          帕累托前沿
         </h2>
-        <Segments label="Horizontal axis" items={[cost, latency]} value={axis} onChange={setAxis} />
+        <Segments label="横轴" items={[cost, latency]} value={axis} onChange={setAxis} />
       </div>
       <div className={s.plot}>
-        <span className={s.yAxis}>Composite Quality Score</span>
+        <span className={s.yAxis}>综合主分</span>
         {Array.from({ length: 5 }, (_, i) => (
           <div key={i} className={s.gridLine} style={{ top: 10 + 20 * i + '%' }}>
             <span>{(top - ((top - bottom) * i) / 4).toFixed(2)}</span>
@@ -60,11 +69,7 @@ function Pareto({ rows }: { rows: ReturnType<typeof matrix> }) {
         ))}
         {Array.from({ length: intervals + 1 }, (_, i) => (
           <div key={i} className={s.tick} style={{ left: 6 + (88 * i) / intervals + '%' }}>
-            <span>
-              {axis === cost
-                ? '$' + Number((xStep * i).toPrecision(4))
-                : (xStep * i).toLocaleString('en-US', { maximumSignificantDigits: 5 })}
-            </span>
+            <span>{axis === cost ? money(xStep * i) : ((xStep * i) / 1000).toFixed(2)}</span>
           </div>
         ))}
         <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -113,13 +118,13 @@ function Pareto({ rows }: { rows: ReturnType<typeof matrix> }) {
               {selected.id} · {selected.name}
             </strong>
             <span>
-              Quality <b>{selected.quality}</b>
+              综合主分 <b>{score(selected.quality)}</b>
             </span>
             <span>
-              Avg cost <b>{money(selected.cost_usd)}</b>
+              平均成本 <b>{money(selected.cost_usd)}</b>
             </span>
             <span>
-              P95 latency <b>{selected.p95_latency_ms} ms</b>
+              P95 延迟 <b>{seconds(selected.p95_latency_ms)}</b>
             </span>
           </div>
         )}
@@ -138,22 +143,22 @@ function Comparison({ group }: { group: Slice }) {
         <div className={s.heading}>
           <h2>
             <Table2 size={17} />
-            Ablation matrix
+            消融对照表
           </h2>
           <code className={s.muted}>
-            {group.repo_id} · {group.split} · {group.category}
+            {group.repo_id} · {labelOf(group.split)} · {labelOf(group.category)}
           </code>
         </div>
         <div className={s.tableWrap}>
           <table>
             <thead>
               <tr>
-                <th>Variant</th>
-                <th>Mean ± std</th>
-                <th>Repeats</th>
-                <th>Win / Tie / Loss</th>
-                <th>Avg cost (USD)</th>
-                <th>P95 latency (ms)</th>
+                <th>方案</th>
+                <th>主分均值 ± 标准差</th>
+                <th>重复次数</th>
+                <th>胜 / 平 / 负</th>
+                <th>平均成本（美元）</th>
+                <th>P95 延迟（秒）</th>
               </tr>
             </thead>
             <tbody>
@@ -168,13 +173,8 @@ function Comparison({ group }: { group: Slice }) {
                       </div>
                     </td>
                     <td>
-                      <strong>
-                        {metric.mean.toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 10,
-                        })}
-                      </strong>{' '}
-                      <span className={s.muted}>± {metric.std}</span>
+                      <strong>{score(metric.mean)}</strong>{' '}
+                      <span className={s.muted}>± {score(metric.std)}</span>
                     </td>
                     <td>{metric.repeats}</td>
                     <td>
@@ -182,14 +182,14 @@ function Comparison({ group }: { group: Slice }) {
                         <div className={s.pair}>
                           <b className={s.green}>{pair.win}</b>
                           <b className={s.tag}>{pair.tie}</b>
-                          <b className={s.red}>{pair.loss}</b>vs {pair.against}
+                          <b className={s.red}>{pair.loss}</b>对比 {pair.against}
                         </div>
                       ) : (
-                        <span className={s.muted}>Baseline</span>
+                        <span className={s.muted}>基线</span>
                       )}
                     </td>
                     <td>{money(cost_usd)}</td>
-                    <td>{p95_latency_ms.toLocaleString('en-US')}</td>
+                    <td>{seconds(p95_latency_ms)}</td>
                   </tr>
                 )
               })}
@@ -218,11 +218,11 @@ export default function Overview({
     <>
       {!(summary.value && 'status' in summary.value) && (
         <div className={s.filters}>
-          <span>Split</span>
-          <Segments label="Split" items={['Dev', 'Holdout']} value={split} onChange={setSplit} />
-          <span>Category</span>
+          <span>数据集</span>
+          <Segments label="数据集" items={['Dev', 'Holdout']} value={split} onChange={setSplit} />
+          <span>题型</span>
           <Segments
-            label="Category"
+            label="题型"
             items={['ALL', 'C1', 'C2', 'C3', 'C4']}
             value={category}
             onChange={setCategory}

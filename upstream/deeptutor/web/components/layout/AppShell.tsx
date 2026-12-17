@@ -61,6 +61,7 @@ interface AppShellProps {
 export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }: AppShellProps) {
   const { t } = useTranslation();
   const pathname = usePathname();
+  const isEvalLab = /^\/eval-lab(?:\/|$)/.test(pathname);
   const { isMobile } = useDevice();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -147,7 +148,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
           {/* The bar and the page share slots: a page header hands its
               actions up into the bar (see PageChrome). */}
           <PageChromeProvider>
-            {pageBar}
+            {!isEvalLab && pageBar}
             <div className="min-h-0 flex-1 overflow-hidden">
               <Suspense fallback={<div aria-busy="true" className="h-full bg-[var(--background)]" />}>
                 {children}
@@ -155,7 +156,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
             </div>
           </PageChromeProvider>
         </main>
-        <ModelGoPromoCard />
+        {!isEvalLab && <ModelGoPromoCard />}
       </div>
     </SidebarDrawerContext.Provider>
   );
