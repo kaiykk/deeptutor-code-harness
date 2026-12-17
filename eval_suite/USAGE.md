@@ -1,12 +1,14 @@
 # Phase 1A 评测交接
 
-本轮 Stage 3B 已按 [ADR-002 §5](../docs/adr/ADR-002-eval-independence-and-small-sample-gating.md) 完成。原账本上限 4.94 USD，一次性恢复已消耗。下文付费入口仅供追溯，复跑需新的授权和预算。复核现有结果无需任何模型请求。
+当前 `reports/` 为 Stage 3.5 Step B 真实结果。复核现有结果无需任何模型请求。下文付费入口仅供追溯，复跑需新的授权和预算。
 
-## Gate 3 只读复核
+## Stage 3.5 只读复核
 
-1. 用 `shasum -a 256 reports/{summary.json,traces.jsonl,evolution.json,batch.json}` 比对 [核账记录](../artifacts/stage3b/pilot_verification.json) 的 `snapshot_sha256`。核对 [三轮判决、配对计数与告警](../docs/STAGE3B_BENCHMARK_REPORT.md) 和 [实验卡](../docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card)。账本仅在原工作树可用。
+1. 用 `shasum -a 256 reports/{summary.json,traces.jsonl,evolution.json,batch.json}` 比对 [核账记录](../artifacts/stage3p5/pilot_verification.json) 的 `snapshot_sha256`。核对 [三轮判决、配对计数与告警](../docs/STAGE3B_BENCHMARK_REPORT.md) 和 [实验卡](../docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card)。账本仅在运行工作树可用。Stage 3B 历史版本从 `798a937:reports/` 取出，与[旧核账记录](../artifacts/stage3b/pilot_verification.json) 比对。
 2. 按下方离线命令验证引擎。单独验证 API 和契约可运行 `python -m pytest -q tests/test_eval_lab_api.py tests/test_contracts.py`。
-3. 按 [本地生产模式启动说明](../docs/STAGE1_EVAL_LAB.md) 运行 Web 与 Playwright。当前工作树存在四份报表时，`tests/e2e/eval_lab.spec.ts` 直接访问 `/eval-lab`，比对两仓均值、标准差、配对、315 条 Dev Trace、展开引用、三轮判决及两仓预算。重新运行会更新 [Stage 3 截图](../artifacts/stage3_ui/) 和浏览器记录。Stage 1 预览截图另写入私有缓存。四份报表均缺失时仍严格检查空态，部分缺失会失败。
+3. 按 [本地生产模式启动说明](../docs/STAGE1_EVAL_LAB.md) 运行 Web 与 Playwright。当前工作树存在四份报表时，`tests/e2e/eval_lab.spec.ts` 直接访问 `/eval-lab`，比对两仓均值、标准差、配对、315 条 Dev Trace、展开引用、三轮判决及两仓预算。重新运行会更新 [Stage 3.5 截图](../artifacts/stage3p5_ui/) 和浏览器记录。预览截图另写入私有缓存。四份报表均缺失时仍严格检查空态，部分缺失会失败。
+
+本次授权入口为 `python -m eval_suite.wiring --stage3p5-pilot-approved --max-cost-usd 3.50`，已执行完毕。该模式的上限为 3.50 USD，仅接受 `.cache/stage3p5/{dev,holdout}/embeddings-minilm-l12.sqlite` 两份预置向量库，重建图、BM25 和原生库。已有账本或其他运行产物会阻止启动。此模式显式采用 [ADR-002 §5 与 §5.1](../docs/adr/ADR-002-eval-independence-and-small-sample-gating.md) 的方差披露和成本安全垫，其他六项晋升条件不变。运行完成后独立从四份报表、Dev 格、聚合检查点与只读账本复算核账记录。不得删除旧账本、重放或用 Stage 3B 恢复参数续接。
 
 ## 离线复核
 

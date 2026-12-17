@@ -2,7 +2,19 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3P5_READY_FOR_REVIEW · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 已完成 Step B。运行 `golden-a55d7e0b5854462bb966e9716f42fbe8`，两仓 30 题，B0–B3 各三遍，三轮候选均走物理盲锁。待协调者独立复验，未合并、未推送。
+
+- `b30d19d` [专用入口](eval_suite/wiring.py) · `d189a1e` [四份真实报表](reports/)和[核账记录](artifacts/stage3p5/pilot_verification.json) · `4ff18d6` [五张 1440×900 中文截图及浏览器记录](artifacts/stage3p5_ui/) · [实验卡](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card) · [两轮对照、门控与失例](docs/STAGE3B_BENCHMARK_REPORT.md)。
+- Dev B2 为 0.705565 ± 0.016033，对 B0 高 0.136028，8 胜 2 平 5 负。Holdout B2 为 0.655963 ± 0.010624，对 B0 高 0.221040，10 胜 1 平 4 负。相较旧 B2，分别提高 0.097009、0.073606。三轮均为 REJECTED_GUARDRAIL，Dev 增益不足，盲测实测成本超限。晋升和过拟合拦截均为 0。B3 独立复测原策略，Dev 与 Holdout 分别低于 B2 0.014157、0.019685。按 ADR-002 §5 披露五项波动告警。
+- 两仓 DONE，恢复 0 次。私有 `.cache/stage3p5/ledger.sqlite` 的 1,881 笔全部结算，实耗 1.922430360 USD，3.50 USD 上限余 1.577569640 USD。SQLite 完整、无外键错误和逐笔复价差异。保留私有缓存与账本，余额不授权重跑。
+- 318 个报表对象均通过 Pydantic 与 JSON Schema，315 条唯一 Dev 轨迹，无 Holdout 轨迹或 FIXTURE 泄露。非盲锁测试 266 项通过，4 项按盲锁排除，契约及 API 单独复验 29 项通过。Playwright 6 项通过，5 张截图已目检，控制台、页面、HTTP、请求失败和 ModelGo 卡片均为 0，18751/18752 已关闭。Ruff、Git 空白检查及排除锁定 JSONL 的隐私与路径扫描通过。
+- 下一步由协调者对照 [只读复核说明](eval_suite/USAGE.md) 核验四份摘要、账本、判决、实验卡与中文截图。当前无执行阻塞。
+
+## Step B 过程记录
+
 **2026-12-16 · codex · STAGE_3P5_STEP_B_IN_PROGRESS · LOCALLY_VERIFIED**。在 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 认领 Step B。已核对两仓 SHA、独立向量缓存完整性及无旧账本、索引和原生库。协调者已独立复验 Step A 并放行本轮 30 题 Pilot。下一步离线验证专用入口，使用新账本 `.cache/stage3p5/ledger.sqlite`、3.50 USD 上限与 ADR-002 §5 / §5.1 执行一次全量复跑。禁止推送。
+
+- **2026-12-16 · codex · LOCALLY_VERIFIED**。`b30d19d` 的 `--stage3p5-pilot-approved` 仅接受两仓预置向量，拒绝旧索引、旧账本和旧恢复参数。266 项离线测试通过，4 项真实盲锁测试排除。Dev、Holdout 图索引分别重建 31.35、72.22 秒，原生 B0 分别入库 4,168、18,024 个文件。Dev B2 为 0.705565 ± 0.016033，对 B0 为 8 胜 2 平 5 负。`.cache/stage3p5/gate-{1,2,3}.json` 均记录 REJECTED_GUARDRAIL。315 格 Dev 已完成，原进程正在隔离子进程内做最终盲测。下一步等待退出并核对四报表和新账本，禁止重派。
 
 ## Step A 记录
 
