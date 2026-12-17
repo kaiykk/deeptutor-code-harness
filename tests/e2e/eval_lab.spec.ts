@@ -531,9 +531,28 @@ if (hasReports) {
       traces[0].sample_id + " · " + traces[0].baseline + " · 第 1 遍",
     );
     await expect(traceCard(traces[0])).not.toContainText(traces[0].trace_id);
-    await expect(panel).toContainText("召回锚点（单跳直达 · 无调用边）");
-    await expect(panel).toContainText("文档段落");
+    // A policy change may give the first candidate actual cross-file edges.
+    // Check the selected graph against its trace, then exercise both headings.
+    const checkGraph = async (t: TraceRecord) => {
+      const { nodes, edges } = t.graph;
+      await expect(detail).toContainText(t.trace_id);
+      await expect(panel.getByRole("heading", {
+        name: edges.length ? "代码调用与依赖子图" : "召回锚点（单跳直达 · 无调用边）",
+        exact: true,
+      })).toBeVisible();
+      await expect(panel).toContainText(
+        nodes.length + " 个节点 · " + edges.length + " 条边",
+      );
+    };
+    await checkGraph(traces[0]);
     await capture("02_trace_inspector");
+    const noEdges = traces
+      .filter((t) => !t.graph.edges.length)
+      .sort((a, b) => b.graph.nodes.length - a.graph.nodes.length)[0];
+    expect(noEdges).toBeDefined();
+    await traceCard(noEdges).click();
+    await checkGraph(noEdges);
+    await expect(panel).toContainText("本次轨迹未记录调用边");
     const nodes = panel.locator(
       'svg[aria-label="代码与文档子图"] g[role=button]',
     );
@@ -546,7 +565,8 @@ if (hasReports) {
         t.graph.nodes.some((n) => ext.test(n.file_path)),
       )!;
       await traceCard(row).click();
-      await expect(detail).toContainText(row.trace_id);
+      await checkGraph(row);
+      await expect(panel).toContainText(kind);
       const node = nodes.nth(
         row.graph.nodes.findIndex((n) => ext.test(n.file_path)),
       );
@@ -573,7 +593,7 @@ if (hasReports) {
       .sort((a, b) => a.answer.length - b.answer.length)[0];
     expect(t).toBeDefined();
     await traceCard(t).click();
-    await expect(panel).toContainText("代码调用与依赖子图");
+    await checkGraph(t);
     await expect(panel).toContainText("置信度");
     await expect(detail).toContainText(t.trace_id);
     await page
@@ -644,6 +664,8 @@ if (hasReports) {
           requests,
           screenshots,
           browser: browser.version(),
+          first_trace_id: traces[0].trace_id,
+          no_edge_trace_id: noEdges.trace_id,
           expanded_trace_id: t.trace_id,
           dev_traces: traces.length,
           checked_proposals: evolution.proposals.map((p) => p.proposal_id),

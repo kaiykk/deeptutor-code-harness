@@ -1,5 +1,5 @@
 {
-  "run_id": "golden-04de045fee854cc6b89fdffd3331ccfe",
+  "run_id": "golden-a55d7e0b5854462bb966e9716f42fbe8",
   "viewport": {
     "width": 1440,
     "height": 900
@@ -69,12 +69,14 @@
     "artifacts/stage3p5_ui/05_batch.png"
   ],
   "browser": "159.0.8154.59",
-  "expanded_trace_id": "golden-04de045fee854cc6b89fdffd3331ccfe-final-B2-df-c1-004-1",
+  "first_trace_id": "golden-a55d7e0b5854462bb966e9716f42fbe8-trial1-B3-df-c1-001-1",
+  "no_edge_trace_id": "golden-a55d7e0b5854462bb966e9716f42fbe8-trial3-B3-df-c3-002-1",
+  "expanded_trace_id": "golden-a55d7e0b5854462bb966e9716f42fbe8-final-B2-df-c1-004-2",
   "dev_traces": 315,
   "checked_proposals": [
-    "r1-41684e875cf9",
-    "r2-5ab5fcaccbed",
-    "r3-26c75e21d1ff"
+    "r1-a41aa6dd1eec",
+    "r2-e793584c16e1",
+    "r3-1bf00d3e94dc"
   ],
   "splits": [
     "dev",
