@@ -12,9 +12,9 @@ class HarnessPolicy(BaseModel):
     version: str = Field(default="v1", min_length=1, max_length=64)
     min_confidence: float = Field(default=0.7, ge=0, le=1)
     evidence_threshold: float = Field(default=0.45, ge=0, le=1)
-    max_hops: int = Field(default=2, ge=1, le=2)
+    max_hops: int = Field(default=2, ge=1, le=3)
     prefer_exact_symbol: bool = False
-    max_tool_steps: int = Field(default=3, ge=0, le=3)
+    max_tool_steps: int = Field(default=3, ge=0, le=5)
     import_weight: float = Field(default=0.75, ge=0, le=1)
     event_weight: float = Field(default=0.65, ge=0, le=1)
     fast_k: int = Field(default=3, ge=1, le=6)
@@ -53,7 +53,11 @@ def classify_query(query: str) -> Intent:
         ),
         (
             "DEEP_MULTI_HOP",
-            r"\b(how|trace|chain|pipeline|workflow|architecture|flow|across|interact|multi.hop|propagate|dispatches)\b|调用链|跨文件|流程|架构|如何|机制|多跳|链路|触发",
+            r"\b(how|trace|chain|pipeline|workflow|architecture|flow|across|interact|multi.hop)\b"
+            r"|hook|middleware|lifecycle|fallback|propagat|dispatch|handoff|callback|exception"
+            r"|调用链|跨文件|流程|架构|如何|机制|多跳|链路|触发|钩子|交给|传递|捕获|抛[^。]*错"
+            r"|异常|队列[^。]*满|先后|顺序|之前[^。]*之后|分别[^。]*处理|裁剪|回退|降级|回调|中间件"
+            r"|生命周期|[？?][^？?]*[？?]",
             "follow dependencies",
         ),
     ]

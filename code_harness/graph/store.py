@@ -16,7 +16,19 @@ from code_harness.contracts import GraphNode
 from code_harness.embeddings import Embedder, LocalMultilingualEmbedder
 
 from .builder import Graph, build_graph
-from .files import read_source
+from .files import DOCS, LANGUAGES, read_source
+
+
+# Split before forming bigrams so 看不到 does not leak 看不 / 不到 or
+# spurious bigrams across the boundary with a neighbouring technical term.
+ZH_FUNCTION_WORDS = re.compile(
+    "为什么|什么|怎么|如何|是否|能否|可以|需要|看不到|看不|不到|哪些|哪个|多少|怎样|还是|或者"
+    "|以及|因为|所以|如果|但是|不过|已经|现在|目前|这个|那个|这些|那些|一个|一次|一下|其中"
+    "|关于|通过|进行|时候|的话"
+)
+COMMUNITY_DOC = re.compile(
+    r"(?:code[_-]of[_-]conduct|contributing|licen[sc]e|changelog|security)(?:[._-].*)?", re.I
+)
 
 
 def namespace(repo_id: str, commit_sha: str) -> str:
@@ -37,10 +49,14 @@ def terms(text: str) -> list[str]:
     words = re.findall(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]+", text)
     result = []
     for word in words:
-        result.append(word.lower())
         if word[0] >= "\u4e00":
-            result.extend(word[i : i + 2] for i in range(len(word) - 1))
+            for part in ZH_FUNCTION_WORDS.split(word):
+                if part and part not in {"的", "了", "是", "吗", "在", "我", "里", "和"}:
+                    result.append(part)
+                    if len(part) > 2:
+                        result.extend(part[i : i + 2] for i in range(len(part) - 1))
         else:
+            result.append(word.lower())
             parts = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", word).lower().split("_")
             if len(parts) > 1:
                 result.extend(p for p in parts if p)
@@ -145,10 +161,34 @@ class GraphIndex:
             if graph.kinds[k] not in {"File", "Module"}
         )
         self.test_paths = {path for path in graph.pins if is_test_path(path)}
+        self.community_docs = set()
+        self.root_readmes = set()
+        self.specific_paths = set()
+        for path in graph.pins:
+            p = Path(path)
+            if p.suffix.lower() in DOCS:
+                if COMMUNITY_DOC.fullmatch(p.stem):
+                    self.community_docs.add(path)
+                elif len(p.parts) > 1:
+                    self.specific_paths.add(path)
+                elif re.fullmatch(r"readme(?:[._-].*)?", p.stem, re.I):
+                    self.root_readmes.add(path)
+            elif p.suffix.lower() in LANGUAGES:
+                self.specific_paths.add(path)
         self.adjacent = defaultdict(list)
+        self.file_lengths = {
+            n.file_path: n.end_line for key, n in graph.nodes.items() if graph.kinds[key] == "File"
+        }
+        self.related_files = defaultdict(set)
         for edge in graph.edges:
             self.adjacent[edge.source_id].append((edge.target_id, edge))
             self.adjacent[edge.target_id].append((edge.source_id, edge))
+            left = graph.nodes[edge.source_id].file_path
+            right = graph.nodes[edge.target_id].file_path
+            if left != right and edge.kind in {"DIRECT_CALLS", "IMPORTS", "DOC_MENTIONS"}:
+                # Imports connect modules, even if only a member was a seed.
+                self.related_files[left].add(right)
+                self.related_files[right].add(left)
 
     def search(self, query: str, k: int = 5, *, exact: bool = True) -> list[Hit]:
         """Use exact=False only for a separate BM25 + cosine diagnostic."""
@@ -167,6 +207,7 @@ class GraphIndex:
         names = {s.lower() for s in re.findall(r"[a-zA-Z_$][\w$]*", query, flags=re.ASCII)}
         testing = asks_for_tests(query)
         ranked = []
+        specific_hit = False
         for i, chunk in enumerate(self.sparse.chunks):
             node = self.graph.nodes[chunk.node_id]
             name = node.symbol.lower()
@@ -180,7 +221,15 @@ class GraphIndex:
             score = float(fusion[i]) + (1 / count if count else 0)
             if not testing and node.file_path in self.test_paths:
                 score *= 0.5
+            if node.file_path in self.community_docs:
+                score *= 0.3
+            elif node.file_path in self.specific_paths and (sparse[i] > 0 or match or dense[i] >= 0.25):
+                specific_hit = True
             ranked.append((score, i, match, count == 1))
+        if specific_hit and self.root_readmes and "readme" not in query.lower():
+            for pos, (score, i, match, unique) in enumerate(ranked):
+                if self.graph.nodes[self.sparse.chunks[i].node_id].file_path in self.root_readmes:
+                    ranked[pos] = (score * 0.65, i, match, unique)
         hits = []
         for score, i, match, unique in sorted(ranked, key=lambda t: -t[0])[:k]:
             chunk = self.sparse.chunks[i]

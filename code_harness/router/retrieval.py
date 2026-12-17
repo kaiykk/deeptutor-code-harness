@@ -15,7 +15,7 @@ from code_harness.graph.files import DOCS, LANGUAGES, read_source
 from code_harness.graph.store import asks_for_tests, is_test_path, terms
 
 from .policy import HarnessPolicy, Intent, classify_query
-from .tools import focused_window, grep_symbol, read_file_range, source_links
+from .tools import focused_window, grep_symbol, source_links
 
 
 def measured(step, start):
@@ -46,7 +46,10 @@ chain workflow flow across with through documentation readme docs conflict vs be
 )
 
 
-LOW_PRIORITY = {"task", "config", "configuration", "default", "settings"}
+LOW_PRIORITY = set(
+    """task config configuration default settings limit window todo status mode type name value
+    error file data list item model agent tool tools read write check run time wait""".split()
+)
 TOKEN = r"[a-zA-Z_][a-zA-Z0-9_]*(?:[-.][a-zA-Z0-9_]+)*"
 CJK = re.compile(r"[\u4e00-\u9fff]")
 
@@ -69,6 +72,13 @@ def _missing(required, text):
         name for name in required
         if not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I | re.ASCII)
     ]
+
+
+def _keywords(query, expansion=()):
+    text = " ".join([query, *expansion])
+    words = _focus(text)[1]
+    words.extend(w for w in terms(text) if CJK.match(w))
+    return list(dict.fromkeys(w for w in words if w.lower() not in LOW_PRIORITY)) or words
 
 
 def _strength(query, evidence, unique, cosine=0.0, expansion=()):
@@ -117,7 +127,7 @@ def _expand(index, seed_ids, policy, relevance, query):
     selected = dict.fromkeys(seed_ids)
     frontier = list(selected)
     counts = Counter()
-    _, keywords = _focus(query)
+    keywords = _keywords(query)
     focus = {w.lower() for w in keywords}
     testing = asks_for_tests(query)
     priority = {
@@ -143,10 +153,15 @@ def _expand(index, seed_ids, policy, relevance, query):
                     )
                 if weight > 0:
                     node = index.graph.nodes[other]
+                    if (
+                        edge.kind in {"DIRECT_CALLS", "IMPORTS", "DOC_MENTIONS"}
+                        and node.file_path != index.graph.nodes[node_id].file_path
+                    ):
+                        weight *= 2
                     if index.graph.kinds[other] not in {"File", "Module"}:
                         # A class member that names the subject of the question
                         # should outrank incidental mentions of the parent.
-                        weight += bool(focus.intersection(terms(node.symbol)))
+                        weight += 2 * bool(focus.intersection(terms(node.symbol)))
                     if edge.kind == "DOC_MENTIONS":
                         weight /= max(1, index.definitions[node.symbol.lower()])
                     if not testing and node.file_path in index.test_paths:
@@ -181,7 +196,9 @@ def _excerpt(root, node, pins, keywords=()):
     source = read_source(root, node.file_path, pins)
     if not source:
         return None
-    first, excerpt = focused_window(source, node.start_line, node.end_line, keywords)
+    first, excerpt = focused_window(
+        source, node.start_line, node.end_line, keywords, char_limit=1600
+    )
     if not excerpt.strip():
         return None
     return Evidence(
@@ -193,10 +210,40 @@ def _excerpt(root, node, pins, keywords=()):
     )
 
 
+def _audit_seeds(index, root, result, seeds, keywords, scores, testing, policy):
+    """Rank each side independently, even if one side is absent from global top-k."""
+    best = {}
+    for i, score in enumerate(scores):
+        if score <= 0:
+            continue
+        chunk = index.sparse.chunks[i]
+        node = index.graph.nodes[chunk.node_id]
+        path = node.file_path
+        suffix = Path(path).suffix.lower()
+        if not testing and path in index.test_paths:
+            continue
+        if suffix not in DOCS and suffix not in LANGUAGES:
+            continue
+        if path in index.community_docs:
+            score *= 0.3
+        side = suffix in DOCS
+        if side not in best or score > best[side][0]:
+            best[side] = score, node, chunk
+    for _, node, chunk in best.values():
+        hit = node.model_copy(update=chunk.model_dump())
+        item = _excerpt(root, hit, index.graph.pins, keywords)
+        if item and item not in result.evidence:
+            if node.node_id not in seeds:
+                if len(seeds) >= policy.deep_k:
+                    continue
+                seeds.append(node.node_id)
+            result.evidence.append(item)
+
+
 def _supplement(index, root, query, result, policy, seeds, pool, expansion=()):
     """Recover independent source and documentation anchors before the graph walk."""
-    required, keywords = _focus(query)
-    keywords += _focus(" ".join(expansion))[1]
+    required = _focus(query)[0]
+    keywords = _keywords(query, expansion)
     anchors = set(terms(" ".join(keywords if expansion else required or keywords))) - STOP
     testing = asks_for_tests(query)
     if anchors and anchors.isdisjoint(index.sparse.postings):
@@ -254,7 +301,7 @@ def _grep_pattern(index, root, query, result, pool, anchors, expansion):
     required, keywords = _focus(query)
     seen = "\n".join(e.excerpt for e in result.evidence)
     for word in _missing(required, seen):
-        if re.fullmatch(TOKEN, word):
+        if re.fullmatch(TOKEN, word) and word.lower() not in LOW_PRIORITY:
             return word
     for word in [*required, *keywords]:
         if re.fullmatch(TOKEN, word) and word.lower() not in LOW_PRIORITY:
@@ -284,75 +331,137 @@ def _grep_pattern(index, root, query, result, pool, anchors, expansion):
         if (
             index.graph.kinds[node.node_id] in {"Class", "Function", "Interface"}
             and index.definitions[node.symbol.lower()] == 1
+            and node.symbol.lower() not in LOW_PRIORITY
         ):
             return node.symbol
     return None
 
 
-def _dynamic(index, root, query, result, policy, pool, anchors, expansion=()):
+def _extra_chunks(index, result, scores):
+    """One positive, non-overlapping BM25 match per previously seen long file."""
+    spans = {}
+    for item in result.evidence:
+        if index.file_lengths[item.file_path] > 60:
+            spans.setdefault(item.file_path, []).append((item.start_line, item.end_line))
+    best = {}
+    if not spans:
+        return []
+    for i, score in enumerate(scores):
+        if score <= 0:
+            continue
+        chunk = index.sparse.chunks[i]
+        node = index.graph.nodes[chunk.node_id]
+        path = node.file_path
+        if path not in spans or (path in best and score <= best[path][0]):
+            continue
+        if any(a <= chunk.end_line and b >= chunk.start_line for a, b in spans[path]):
+            continue
+        best[path] = score, (path, chunk.start_line, chunk.end_line, node.symbol)
+    return [hit for _, hit in sorted(best.values(), key=lambda pair: -pair[0])]
+
+
+def _dynamic(index, root, query, result, policy, pool, anchors, expansion=(), *, scores=None):
     if not policy.max_tool_steps:
         return
     start = perf_counter()
+    keywords = _keywords(query, expansion)
+    if scores is None:
+        scores = index.sparse.bm25(" ".join(keywords)) if index.sparse.chunks else []
+    rereads = _extra_chunks(index, result, scores)
     pattern = _grep_pattern(index, root, query, result, pool, anchors, expansion)
-    if not pattern:
-        return
-    # Rank files before the bounded grep truncates its output.
     pins = index.graph.pins
+    audit = result.route_type == "CONFLICT_AUDIT"
+    testing = asks_for_tests(query)
+    seen = {e.file_path for e in result.evidence}
+    related = {p for path in seen for p in index.related_files[path]} - seen
     ranked = dict.fromkeys(n.file_path for n in anchors)
     ranked.update(dict.fromkeys(h.node.file_path for h in pool))
-    testing = asks_for_tests(query)
-    audit = result.route_type == "CONFLICT_AUDIT"
 
     def priority(path):
         preferred = DOCS if audit else LANGUAGES
         return (
             not testing and path in index.test_paths,
+            path not in related,
             Path(path).suffix.lower() not in preferred,
             path not in ranked,
         )
 
-    paths = sorted(dict.fromkeys([*ranked, *pins]), key=priority)
-    hits = grep_symbol(
-        root,
-        pattern,
-        pins={path: pins[path] for path in paths},
-        diversify=True,
-        prefer_links=audit,
-    )
-    result.usage.append(measured(f"L3 grep_symbol {pattern!r} hits={len(hits)}", start))
-
-    # Prefer previously unseen call sites over re-reading a seed definition.
-    def covered(pair):
-        path, line = pair
+    def covered(path, line):
         return any(
             e.file_path == path and e.start_line <= line <= e.end_line for e in result.evidence
         )
 
-    pending = [(path, line, None) for path, line in sorted(hits, key=covered)]
-    for _ in range(policy.max_tool_steps - 1):
+    steps = policy.max_tool_steps
+    hits = []
+    if pattern and (steps > 1 or not rereads):
+        paths = sorted(dict.fromkeys([*ranked, *pins]), key=priority)
+        hits = grep_symbol(
+            root,
+            pattern,
+            pins={p: pins[p] for p in paths},
+            diversify=True,
+            prefer_links=audit,
+            keywords=keywords,
+        )
+        result.usage.append(measured(f"L3 grep_symbol {pattern!r} hits={len(hits)}", start))
+        steps -= 1
+
+    # Ranked neighbouring files can still supply evidence when no literal is safe to grep.
+    neighbours = {}
+    for hit in pool:
+        node = hit.node
+        if (
+            node.file_path in related
+            and hit.score > 0
+            and (testing or node.file_path not in index.test_paths)
+        ):
+            neighbours.setdefault(
+                node.file_path, (node.file_path, node.start_line, node.end_line, node.symbol)
+            )
+    grep_hits = [(p, line, line, None) for p, line in sorted(hits, key=lambda h: covered(*h))]
+    linked = [hit for hit in grep_hits if hit[0] in related]
+    linked.extend(neighbours.values())
+    # Share the bounded reads between deeper local spans and new callers.
+    pending = [hit for pair in zip_longest(rereads, linked) for hit in pair if hit]
+    pending.extend(hit for hit in grep_hits if hit[0] not in related)
+    for _ in range(steps):
         if not pending:
             break
-        path, line, symbol = pending.pop(0)
+        path, lo, hi, symbol = pending.pop(0)
         start = perf_counter()
-        linked = symbol is not None
-        first = line if linked else max(1, line - 8)
-        end = first + 39 if audit else line + 12
-        excerpt = read_file_range(root, path, first, end, pins=index.graph.pins)
-        added = bool(excerpt and (linked or pattern in excerpt) and not covered((path, line)))
+        source = read_source(root, path, pins)
+        first, excerpt = lo, ""
+        if source and not covered(path, lo):
+            # Add context only within the remaining gap. Never spend the window
+            # on the import header when grep/BM25 selected a later occurrence.
+            left, right = 1, index.file_lengths[path]
+            for e in result.evidence:
+                if e.file_path == path:
+                    if e.end_line < lo:
+                        left = max(left, e.end_line + 1)
+                    elif e.start_line > lo:
+                        right = min(right, e.start_line - 1)
+            first, excerpt = focused_window(
+                source, left, right, keywords, target_span=(lo, min(hi, right))
+            )
+        end = first + excerpt.count("\n")
+        added = bool(excerpt.strip() and (symbol or pattern in excerpt))
         if added:
             result.evidence.append(
                 Evidence(
                     file_path=path,
                     start_line=first,
-                    end_line=first + excerpt.count("\n"),
+                    end_line=end,
                     symbol=symbol or pattern,
                     excerpt=excerpt,
                 )
             )
-            if audit and Path(path).suffix.lower() in DOCS:
+            if audit and pattern and Path(path).suffix.lower() in DOCS:
                 target = _linked_chunk(index, excerpt, pattern)
                 if target:
-                    pending.insert(0, target)
+                    name, line, label = target
+                    pending.insert(0, (name, line, line + 39, label))
+            pending = [hit for hit in pending if not covered(hit[0], hit[1])]
         result.usage.append(
             measured(f"L3 read_file_range {path}:{first}-{end} added={int(added)}", start)
         )
@@ -409,7 +518,7 @@ def retrieve(
 
     start = perf_counter()
     pool = index.search(query, policy.fast_k if hybrid_only else policy.deep_k * 8, exact=True)
-    keywords = _focus(query)[1]
+    keywords = _keywords(query)
     hits = pool[: policy.fast_k]
     for hit in hits:
         if item := _excerpt(root, hit.node, index.graph.pins, keywords):
@@ -450,7 +559,7 @@ def retrieve(
     if expansion:
         start = perf_counter()
         expanded = " ".join(expansion)
-        keywords += _focus(expanded)[1]
+        keywords = _keywords(query, expansion)
         translated = index.search(expanded, policy.deep_k * 8, exact=True)
         pool = _fuse(pool, translated, policy.deep_k * 8, keep=len(hits))
         result.usage.append(measured(f"hybrid expanded={len(expansion)}", start))
@@ -460,6 +569,10 @@ def retrieve(
     # diversify the starting documents before walking the graph. Graph hops
     # alone cannot repair a seed set confined to one unrelated neighbourhood.
     anchors = []
+    scores = None
+    if result.route_type == "CONFLICT_AUDIT":
+        scores = index.sparse.bm25(" ".join(keywords)) if index.sparse.chunks else []
+        _audit_seeds(index, root, result, seeds, keywords, scores, asks_for_tests(query), policy)
     if (
         expansion
         or result.route_type == "CONFLICT_AUDIT"
@@ -475,6 +588,7 @@ def retrieve(
     result.usage.append(measured(f"expand L1={counts['L1']} L2={counts['L2']}", start))
     if (
         expansion
+        or any(index.file_lengths[e.file_path] > 60 for e in result.evidence)
         or not result.graph.edges
         or result.escalated
         or result.confidence < policy.min_confidence
@@ -483,12 +597,10 @@ def retrieve(
             for n in result.graph.nodes
         )
     ):
-        _dynamic(index, root, query, result, policy, pool, anchors, expansion)
+        _dynamic(index, root, query, result, policy, pool, anchors, expansion, scores=scores)
     result.confidence = _strength(query, result.evidence, unique, cosine, expansion)
     if result.route_type == "CONFLICT_AUDIT":
-        if {Path(e.file_path).suffix.lower() in DOCS for e in result.evidence} != {
-            True,
-            False,
-        }:
+        suffixes = {Path(e.file_path).suffix.lower() for e in result.evidence}
+        if not suffixes.intersection(DOCS) or not suffixes.intersection(LANGUAGES):
             result.confidence = 0
     return result
