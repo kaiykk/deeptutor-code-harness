@@ -2,6 +2,17 @@
 
 ## 当前状态
 
+**2026-12-16 · codex · STAGE_3P5_STEP_A · LOCALLY_VERIFIED**。分支 `kaiykk/s3p5-fullstack-fix-zh-ui-codex` 基于 Gate 3 的 `798a937`。七项修复完成，等待协调者独立复验。未启动 Step B、合并或推送。
+
+- `7b68715` · [检索与路由](code_harness/router/retrieval.py)和[索引](code_harness/graph/store.py)。切分功能词后再生成中文二元词，社区文档和有具体命中时的根说明文档分别按 0.3 和 0.65 降权。补齐双问句、生命周期路由。L3 在步数预算内以原问句和规划词精读 50 行，受剩余行区间和字符上限约束。按 BM25 复查长文件的非重叠片段，反查跨文件调用、导入和文档关系，冲突审计分别选取文档与源码证据。
+- `50927ed` · [提案](eval_suite/evolution/proposer.py)、[参数透传](eval_suite/wiring.py)与 [ADR-002 §5.1](docs/adr/ADR-002-eval-independence-and-small-sample-gating.md)。默认 2 跳，四类 Dev 归因对应结构化策略调整。平均成本上限取原价 1.15 倍和原价加 $0.0003 的较大值，其余六项条件保持不变。
+- `b2f0385` · [中文评测台](upstream/deeptutor/web/app/%28workspace%29/eval-lab/page.tsx)和[浏览器验收](artifacts/stage3p5_ui/browser_verification.json)。路由内不挂载 ModelGo，真实报告的徽章按当前评测配置标明 DeepSeek API、deepseek-flash 与本地 MiniLM-384。四视图支持中文筛选、格式化指标、短轨迹标题、类型化锚点和有向依赖。保留原始回答、源码和配置供核对。
+- 离线验证使用本地 MiniLM 与已缓存的 Web 字体。`tests/` 和 `eval_suite/tests/test_judges.py` 通过 256 项，显式排除 `test_locked_questions[holdout]`、`test_pinned_source_audit`、`test_opaque_boundary`、`test_real_contract_outputs_in_temporary_directory`。`ruff check code_harness eval_suite tests adapters`、`npx tsc --noEmit`、`npm run build`、`git diff --check` 通过。使用项目卫生扫描器，在索引与提交树的条目层排除盲锁 JSONL 后扫描，隐私和路径命中均为 0。
+- Playwright 真实报告环境 6/6、隔离空目录环境 5/5，均含两项展示函数测试。Chrome 实测 315 条 Dev 轨迹、3 个提案、2 个仓库，四视图与展开子图共 [5 张 1440×900 截图](artifacts/stage3p5_ui/)。控制台、页面、HTTP、请求失败和赞助卡各 0。端口 18751、18752 均已关闭。四份 `reports/` 与 `798a937` 逐字节一致。未读取真实盲测题，在线 API 调用 0，新增费用 $0。
+- 下一步由协调者独立核验上述提交和截图，再决定是否放行 Step B。历史报表只用于显示验收，修复后的质量、成本与延迟变化仍待实跑。
+
+## Gate 3 验收记录
+
 **2026-12-16 · agy & codex · STAGE_3B_GATE_3_PASSED · INDEPENDENTLY_VERIFIED**。Gate 3 独立复验与用户放行均已通过，分支 `kaiykk/s3b-full-benchmark-codex` 已零冲突合入 `main`（全量 243/243 单测绿灯、5 张 `1440×900` `REAL DATA` 截图目视验收、315 条纯 Dev Trace 零 Holdout/FIXTURE 泄露、全历史隐私扫描 0 命中）并自动推送至 `kaiykk/deeptutor-code-harness`。
 
 - [实验卡](docs/EVAL_AND_BENCHMARK_SPEC.md#experiment-card) · [报告与三个真实 Dev 失例](docs/STAGE3B_BENCHMARK_REPORT.md) · [正式报表](reports/) · [门控与核账](artifacts/stage3b/pilot_verification.json) · [五张 REAL DATA 截图及验证记录](artifacts/stage3_ui/browser_verification.json)。
